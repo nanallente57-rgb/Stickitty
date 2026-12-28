@@ -16,9 +16,9 @@ Mac 版需要 macOS 26 以上和 Apple 晶片，下載 0.6 MB。Windows 版需�
 
 ## 安裝
 
-**Mac。** 下載[最新版](../../releases/latest)的 `Stickitty-mac.zip`，解壓縮後把 Stickitty 拖到「應用程式」。這是業餘做的東西，沒有付費給蘋果公證，所以第一次打開會被 macOS 擋下來。到「系統設定 › 隱私權與安全性」按「強制打開」就可以了（[蘋果的說明](https://support.apple.com/zh-tw/102445)）。
+**Mac。** 下載[最新版](../../releases/latest)的 `Stickitty-mac.zip`，解壓縮後把 Stickitty 拖到「應用程式」。第一次打開會被 macOS 擋下來，到「系統設定 › 隱私權與安全性」按「強制打開」就可以了（[蘋果的說明](https://support.apple.com/zh-tw/102445)）。
 
-**Windows。** 下載[最新版](../../releases/latest)的 `Stickitty.exe`，放在哪裡都可以，直接打開，不用安裝。檔案沒有買簽章，Windows 可能會跳出警告，按「其他資訊」，再按「仍要執行」。
+**Windows。** 下載[最新版](../../releases/latest)的 `Stickitty.exe`，放在哪裡都可以，直接打開，不用安裝。Windows 如果跳出警告，按「其他資訊」，再按「仍要執行」。
 
 想讓便簽在重開機後自己回來，到設定裡打開「登入時打開」。
 

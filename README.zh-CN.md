@@ -16,9 +16,9 @@ Mac 版需要 macOS 26 以上和 Apple 芯片，下载 0.6 MB。Windows 版需�
 
 ## 安装
 
-**Mac。** 下载[最新版](../../releases/latest)的 `Stickitty-mac.zip`，解压后把 Stickitty 拖到“应用程序”。业余做的软件，没有花钱找苹果公证，所以第一次打开会被 macOS 拦下来。到“系统设置 › 隐私与安全性”点“仍要打开”就行（[苹果的说明](https://support.apple.com/zh-cn/102445)）。
+**Mac。** 下载[最新版](../../releases/latest)的 `Stickitty-mac.zip`，解压后把 Stickitty 拖到“应用程序”。第一次打开会被 macOS 拦下来，到“系统设置 › 隐私与安全性”点“仍要打开”就行（[苹果的说明](https://support.apple.com/zh-cn/102445)）。
 
-**Windows。** 下载[最新版](../../releases/latest)的 `Stickitty.exe`，放在哪里都行，直接打开，不用安装。文件没有买签名，Windows 可能会弹出警告，点“更多信息”，再点“仍要运行”。
+**Windows。** 下载[最新版](../../releases/latest)的 `Stickitty.exe`，放在哪里都行，直接打开，不用安装。Windows 如果弹出警告，点“更多信息”，再点“仍要运行”。
 
 想让便签在重启后自己回来，到设置里打开“登录时打开”。
 

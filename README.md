@@ -16,9 +16,9 @@ It holds text and to-dos. There are no pictures, reminders or sync, and there is
 
 ## Install
 
-**Mac.** Download `Stickitty-mac.zip` from the [latest release](../../releases/latest), unzip it and move Stickitty to Applications. This is a hobby project and I don't pay Apple to notarize it, so macOS will block it the first time. Go to System Settings › Privacy & Security and click Open Anyway ([Apple's instructions](https://support.apple.com/102445)).
+**Mac.** Download `Stickitty-mac.zip` from the [latest release](../../releases/latest), unzip it and move Stickitty to Applications. macOS will block it the first time. Go to System Settings › Privacy & Security and click Open Anyway ([Apple's instructions](https://support.apple.com/102445)).
 
-**Windows.** Download `Stickitty.exe` from the [latest release](../../releases/latest), put it anywhere and open it. There is nothing to install. The file isn't signed, so Windows may show a warning. Click More info, then Run anyway.
+**Windows.** Download `Stickitty.exe` from the [latest release](../../releases/latest), put it anywhere and open it. There is nothing to install. If Windows shows a warning, click More info, then Run anyway.
 
 To have your notes come back after a restart, turn on Open at login in Settings.
 
