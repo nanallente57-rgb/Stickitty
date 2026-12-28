@@ -1,0 +1,85 @@
+using System;
+using static Words;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Threading;
+
+/// 一張便簽，一個 JSON 檔。格式見 shared/note-format.md，和 Mac 版互通
+class Note {
+    public string Id = Guid.NewGuid().ToString(), Text = "", CatId = "white", Look = "card"; public bool Lines, Top = true, Folded;
+    public double Alpha = 1, X, Y, W = 250, H = 218; public DateTime Made = DateTime.UtcNow, Changed = DateTime.UtcNow; public DateTime? Gone;
+    public bool Fur { get { return Look == "fur"; } } public Cat Cat { get { return Cat.Of(CatId); } }
+    public bool Empty { get { return Text.All(c => char.IsWhiteSpace(c) || Rules.IsMark(c)); } }
+    static string When(DateTime d) { return d.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture); }
+    public string Json() {
+        var d = new Dictionary<string, object> { { "id", Id }, { "text", Text }, { "cat", CatId }, { "look", Look }, { "lines", Lines }, { "alpha", Alpha }, { "top", Top }, { "folded", Folded }, { "x", X }, { "y", Y }, { "w", W }, { "h", H }, { "made", When(Made) }, { "changed", When(Changed) } };
+        if (Gone != null) d["gone"] = When(Gone.Value); return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(d);
+    }
+    public static Note From(string s) {
+        var d = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(s); var n = new Note { Id = (string)d["id"], Text = ((string)d["text"]).Replace("\r\n", "\n") };
+        Func<string, object, object> get = (k, v) => { object o; return d.TryGetValue(k, out o) && o != null ? o : v; }; Func<string, double, double> num = (k, v) => { try { return Convert.ToDouble(get(k, v), CultureInfo.InvariantCulture); } catch { return v; } };
+        Func<string, bool, bool> yes = (k, v) => { var o = get(k, v); return o is bool ? (bool)o : v; }; Func<string, DateTime, DateTime> when = (k, v) => { DateTime t; return DateTime.TryParse(get(k, "") as string, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t) ? t : v; };
+        n.CatId = Cat.Of(get("cat", "") as string).Id; n.Look = get("look", "card") as string == "fur" ? "fur" : "card"; n.Lines = yes("lines", false); n.Top = yes("top", true); n.Folded = yes("folded", false); n.Alpha = Math.Min(1, Math.Max(.3, num("alpha", 1)));
+        n.X = num("x", 0); n.Y = num("y", 0); n.W = num("w", 250); n.H = num("h", 218); n.Made = when("made", n.Made); n.Changed = when("changed", n.Changed); if (d.ContainsKey("gone") && d["gone"] != null) n.Gone = when("gone", DateTime.UtcNow); return n;
+    }
+}
+
+static class Store {
+    public static readonly string Home = App.Elsewhere ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Stickitty"), Folder = Path.Combine(Home, "Notes");
+    public static readonly List<Note> Notes = new List<Note>();
+    public static List<Note> Shown { get { return Notes.Where(n => n.Gone == null).OrderBy(n => n.Made).ToList(); } }
+    public static List<Note> Bin { get { return Notes.Where(n => n.Gone != null).OrderByDescending(n => n.Gone).ToList(); } }
+    static readonly HashSet<string> waiting = new HashSet<string>(); static DispatcherTimer timer; static bool told;
+    static string At(Note n) { return Path.Combine(Folder, n.Id + ".json"); }
+
+    /// 讀不懂的檔案留在原地不動
+    public static void Load() {
+        Directory.CreateDirectory(Folder); Notes.Clear();
+        foreach (string t in Directory.GetFiles(Folder, "*.tmp")) Tidy(t);
+        foreach (string f in Directory.GetFiles(Folder, "*.json")) try { var n = Note.From(File.ReadAllText(f)); if (n.Id + ".json" == Path.GetFileName(f)) Notes.Add(n); } catch { }
+        Sweep(); Hourly.Tick += delegate { Sweep(); }; Hourly.Start();
+    }
+    /// 刪掉滿 30 天的，連檔案一起真的刪掉。打開時、之後每小時、打開選單時都會做，所以一直開著也會清
+    public static void Sweep() { foreach (var n in Bin) if (n.Gone < DateTime.UtcNow.AddDays(-Rules.DaysInBin)) Erase(n); }
+    public static readonly DispatcherTimer Hourly = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
+    /// 上次寫到一半留下來的：便簽還在就丟掉它；只剩它一份而且讀得懂，就拿它當便簽
+    static void Tidy(string t) {
+        try { string f = t.Substring(0, t.Length - 4); if (f.EndsWith(".json") && !File.Exists(f)) try { Note.From(File.ReadAllText(t)); File.Move(t, f); return; } catch { } File.Delete(t); } catch { }
+    }
+    public static void Add(Note n) { Notes.Add(n); Save(n); }
+    /// 真的刪掉
+    public static void Erase(Note n) { Notes.Remove(n); waiting.Remove(n.Id); foreach (string f in new[] { At(n) + ".tmp", At(n) }) try { File.Delete(f); } catch { } }
+    /// 停手 0.4 秒才寫檔；結束前一定寫完
+    public static void Later(Note n) { waiting.Add(n.Id); if (timer == null) { timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }; timer.Tick += delegate { Flush(); }; } timer.Stop(); timer.Start(); }
+    public static void Save(Note n) { waiting.Add(n.Id); Flush(); }
+    public static void Flush() {
+        if (timer != null) timer.Stop();
+        foreach (var n in Notes.Where(x => waiting.Contains(x.Id)).ToList()) try { Put(At(n), n.Json()); waiting.Remove(n.Id); } catch (Exception e) { Trouble(e); }
+    }
+    /// 先寫到旁邊再換過去，寫到一半斷電也不會壞掉原本的
+    public static void Put(string f, string s) { string t = f + ".tmp"; try { File.WriteAllText(t, s, new UTF8Encoding(false)); if (File.Exists(f)) File.Replace(t, f, null); else File.Move(t, f); } catch { try { File.Delete(t); } catch { } throw; } }
+    static void Trouble(Exception e) {
+        if (told) return; told = true;
+        Application.Current.Dispatcher.BeginInvoke(new Action(() => { MessageBox.Show(T("saveBad") + "\n\n" + T("saveSay", e.Message), "Stickitty"); told = false; }));
+    }
+}
+
+/// 設定，存在便簽資料夾旁邊的 settings.json
+static class Prefs {
+    static Dictionary<string, object> d = new Dictionary<string, object>(); static string File_ { get { return Path.Combine(Store.Home, "settings.json"); } }
+    public static void Load() { try { d = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(File.ReadAllText(File_)); } catch { } }
+    public static string Get(string k, string v) { object o; return d.TryGetValue(k, out o) && o is string ? (string)o : v; }
+    public static void Set(string k, string v) { d[k] = v; try { Directory.CreateDirectory(Store.Home); Store.Put(File_, new JavaScriptSerializer().Serialize(d)); } catch { } }
+    /// 面板、設定用哪隻貓的顏色：指定的那隻，或最近一張新便簽的
+    public static Cat Face { get { string c = Get("cat", ""), l = Get("lastCat", ""); return Cat.Of(c != "" ? c : l != "" ? l : "orange"); } }
+    public static bool Panel { get { return Get("panel", "") == "1"; } }
+    /// 新便簽用哪隻貓：指定的，或輪流
+    public static string NextCat() {
+        string c = Get("cat", ""); if (c != "") return Cat.Of(c).Id; int i = Array.FindIndex(Cat.All, x => x.Id == Get("lastCat", "")); c = i < 0 ? "orange" : Cat.All[(i + 1) % Cat.All.Length].Id; Set("lastCat", c); return c;
+    }
+}

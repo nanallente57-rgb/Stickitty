@@ -1,0 +1,56 @@
+# Building Stickitty
+
+Two native apps that share their rules, their cats and their words. Nothing is downloaded.
+
+## Mac
+
+```bash
+zsh mac/build.sh
+```
+
+The app ends up in `mac/build.noindex`. Add `--install` to put it in `/Applications`; quit Stickitty first. You need the Xcode Command Line Tools. The build is signed with a local certificate if there is one, and ad hoc if not.
+
+## Windows
+
+```bash
+zsh windows/build.sh
+```
+
+This runs on a Mac, with the C# compiler that comes with CrossOver, and writes `windows/build/Stickitty.exe`. The first run creates a CrossOver bottle called `stickitty-test` (about 300 MB). You can delete it at any time; the next build makes a new one.
+
+## Cats and words
+
+- The cats are drawn in `mac/Sources/Cat.swift`. After changing them, run `zsh shared/export.sh`, so the Windows version gets the same shapes.
+- The interface text is in `shared/words.json`: Traditional Chinese, Simplified Chinese, English, Japanese, in this order. To check that nothing is missing, run `python3 tests/words.py`.
+
+## Tests
+
+- `zsh tests/run.sh`: the Mac app. It needs the keyboard, so it waits until you have not typed for 8 seconds, and starts over if you do.
+- `zsh tests/run.sh ime`: typing with the real Pinyin input method, which is switched on for a few seconds.
+- `zsh tests/windows.sh`: the Windows app, in the CrossOver bottle, without showing anything. Add `show` to save pictures of every language to `windows/build/看`.
+
+The bottle cannot show the blurred menus or crossed-out text, and has no Chinese or Japanese input method. Those need a real PC.
+
+## The pictures in the README
+
+The test build works its own notes outside the screen and takes a picture every 0.08 seconds. One run for each language:
+
+```bash
+SELFTEST=1 zsh mac/build.sh
+```
+
+```bash
+open -g -n -W --env STEP=film mac/build.test.noindex/Stickitty.app --args -lang en
+```
+
+The frames are saved in `~/Library/Containers/app.stickitty.Stickitty.test/Data/tmp/pics`. In the folder above `pics`, `docs/tools/gif.py en demo.gif` turns them into the GIF. It needs Python with Pillow.
+
+## Folders
+
+| | |
+|---|---|
+| `mac/Sources` | Swift. `Sheet` is a note, `Page` the text in it, `Options` its menu, `StatusPanel` the panel in the menu bar, `Rules` the to-dos, `Store` the files, `Cat` the cats |
+| `windows` | C#, with the same names. `Flyout` has the menus and the panel, `Native` whatever has to be asked of Windows directly |
+| `shared` | The 42 rule cases, the shapes of the cats, the words, the note format |
+| `icon` | The icon. `zsh icon/make.sh` draws it and makes both formats |
+| `tests` | Tests, and the code that makes the README pictures |

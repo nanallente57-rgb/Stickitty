@@ -1,0 +1,29 @@
+name: Windows
+# 在 GitHub 的 Windows 電腦上編譯、測試
+on: [push, workflow_dispatch]
+permissions:
+  contents: write      # 把結果和截圖放到 refs/ci/…（不是分支，頁面上看不到），用 git 就能拿
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and test
+        shell: pwsh
+        run: ./tests/windows.ps1 -Out "$env:RUNNER_TEMP\out"
+      - name: Keep the results
+        if: always()
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/out"
+          git init -q && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/ci/${{ matrix.os }}

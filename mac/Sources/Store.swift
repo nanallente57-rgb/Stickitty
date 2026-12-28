@@ -1,0 +1,94 @@
+import AppKit
+
+/// 一張便簽。一張一個 JSON 檔，格式寫在 shared/note-format.md，Windows 版讀寫同一種
+final class Note: Codable {
+    var id = UUID().uuidString.lowercased(), text = "", cat = Cat.white
+    var look = Look.card, lines = false       // 白底／整張毛色；有沒有虛線
+    var alpha = 1.0, top = true, folded = false
+    var x = 0.0, y = 0.0, w = 250.0, h = 218.0   // 左上角起算；收起來時 w、h 仍是打開的大小
+    var made = Date(), changed = Date(), gone: Date?
+    enum Look: String, Codable { case card, fur }
+    enum CodingKeys: String, CodingKey { case id, text, cat, look, lines, alpha, top, folded, x, y, w, h, made, changed, gone }
+    init() {}
+    /// 少了哪一項就用預設值，舊檔案、Windows 版的檔案都讀得進來
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self); id = try c.decode(String.self, forKey: .id); text = try c.decode(String.self, forKey: .text)
+        func get<T: Decodable>(_ k: CodingKeys, _ v: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? v }
+        cat = get(.cat, .white); look = get(.look, .card); lines = get(.lines, false); alpha = min(1, max(0.3, get(.alpha, 1))); top = get(.top, true); folded = get(.folded, false)
+        x = get(.x, 0); y = get(.y, 0); w = get(.w, 250); h = get(.h, 218); made = get(.made, Date()); changed = get(.changed, Date()); gone = try? c.decodeIfPresent(Date.self, forKey: .gone)
+    }
+    var empty: Bool { text.allSatisfy { $0.isWhitespace || $0 == "☐" || $0 == "☑" } }
+}
+
+@MainActor enum Store {
+    static let folder: URL = {
+        let u = URL.applicationSupportDirectory.appending(path: "Stickitty/Notes", directoryHint: .isDirectory); try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u
+    }()
+    private(set) static var notes: [Note] = []
+    static var shown: [Note] { notes.filter { $0.gone == nil }.sorted { $0.made < $1.made } }
+    static var bin: [Note] { notes.filter { $0.gone != nil }.sorted { $0.gone! > $1.gone! } }
+    private static var waiting: Set<String> = [], timer: Timer?
+    private static let out: JSONEncoder = { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]; return e }()
+    private static let `in`: JSONDecoder = { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d }()
+    private static func file(_ n: Note) -> URL { folder.appending(path: n.id + ".json") }
+
+    /// 讀不懂的檔案留在原地不動，不會被蓋掉或刪掉
+    static func load() {
+        let f = FileManager.default; for t in (try? f.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where t.pathExtension == "tmp" { tidy(t) }
+        let l = (try? f.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        notes = l.filter { $0.pathExtension == "json" }.compactMap { u in (try? Data(contentsOf: u)).flatMap { try? `in`.decode(Note.self, from: $0) }.flatMap { $0.id + ".json" == u.lastPathComponent ? $0 : nil } }
+        sweep()
+    }
+    /// 刪掉滿 30 天的，連檔案一起真的刪掉。打開 App、每天換日（睡著就等醒來）、打開選單時都會做，所以一直開著也會清
+    static func sweep() { let old = Date().addingTimeInterval(-Double(Rules.daysInBin) * 86400); for n in bin where n.gone! < old { erase(n) } }
+    static func has(_ n: Note) -> Bool { notes.contains { $0 === n } }
+    static func add(_ n: Note) { notes.append(n); save(n) }
+    /// 真的刪掉
+    static func erase(_ n: Note) { notes.removeAll { $0 === n }; waiting.remove(n.id); for u in [temp(file(n)), file(n)] { try? FileManager.default.removeItem(at: u) } }
+
+    private static func temp(_ u: URL) -> URL { u.appendingPathExtension("tmp") }
+    /// 先寫到旁邊再換過去，寫到一半斷電也不會壞掉原本的
+    private static func put(_ d: Data, _ u: URL) throws {
+        let t = temp(u); do { try d.write(to: t); if rename(t.path, u.path) != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) } } catch { try? FileManager.default.removeItem(at: t); throw error }
+    }
+    /// 上次寫到一半留下來的：便簽還在就丟掉它；只剩它一份而且讀得懂，就拿它當便簽
+    private static func tidy(_ t: URL) {
+        let u = t.deletingPathExtension(), f = FileManager.default; if !f.fileExists(atPath: u.path), let d = try? Data(contentsOf: t), (try? `in`.decode(Note.self, from: d)) != nil, rename(t.path, u.path) == 0 { return }; try? f.removeItem(at: t)
+    }
+
+    /// 停手 0.4 秒才寫檔；結束前一定寫完
+    static func later(_ n: Note) {
+        waiting.insert(n.id); timer?.invalidate(); let t = Timer(timeInterval: 0.4, repeats: false) { _ in MainActor.assumeIsolated { flush() } }; t.tolerance = 0.1; RunLoop.main.add(t, forMode: .common); timer = t
+    }
+    static func save(_ n: Note) { waiting.insert(n.id); flush() }
+    static func flush() {
+        timer?.invalidate(); timer = nil
+        for n in notes where waiting.contains(n.id) {
+            do { try put(out.encode(n), file(n)); waiting.remove(n.id) } catch { trouble(error) }
+        }
+    }
+    private static var told = false
+    /// 存不進去（例如磁碟滿了）要講，而且只講一次
+    private static func trouble(_ e: Error) {
+        guard !told else { return }; told = true
+        DispatchQueue.main.async { let a = NSAlert(); a.messageText = T("saveBad"); a.informativeText = T("saveSay", e.localizedDescription); NSApp.activate(); a.runModal(); told = false }
+    }
+}
+
+enum Prefs {
+    static let d = UserDefaults.standard
+    static func setup() {
+        d.register(defaults: ["cat": "", "look": "card", "lines": false])   // cat 空的＝輪流換；look、lines 跟著上次選的
+        if !d.bool(forKey: "keysSet") { set(.new, .new); set(.hide, .hide); d.set(true, forKey: "keysSet") }
+    }
+    static func key(_ a: Act) -> Key? { d.data(forKey: "key.\(a.rawValue)").flatMap { try? JSONDecoder().decode(Key.self, from: $0) } }
+    static func set(_ a: Act, _ k: Key?) { d.set(k.flatMap { try? JSONEncoder().encode($0) }, forKey: "key.\(a.rawValue)") }
+    /// 面板、設定用哪隻貓的顏色：指定的那隻，或最近一張新便簽的
+    static var face: Cat { Cat(rawValue: d.string(forKey: "cat") ?? "") ?? Cat(rawValue: d.string(forKey: "lastCat") ?? "") ?? .orange }
+    static var panel: Bool { d.bool(forKey: "panel") }
+    /// 新便簽用哪隻貓
+    static func nextCat() -> Cat {
+        if let c = Cat(rawValue: d.string(forKey: "cat") ?? "") { return c }
+        let c = Cat.next(after: Cat(rawValue: d.string(forKey: "lastCat") ?? "")); d.set(c.rawValue, forKey: "lastCat"); return c
+    }
+}

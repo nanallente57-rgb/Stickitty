@@ -1,0 +1,101 @@
+import AppKit
+import SwiftUI
+
+/// 測試版才有：在背景把畫面畫成圖，不佔螢幕
+@MainActor enum Pictures {
+    static let out: URL = { let u = FileManager.default.temporaryDirectory.appending(path: "pics", directoryHint: .isDirectory); try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u }()
+    static func save(_ i: CGImage, _ n: String) { try! NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])!.write(to: out.appending(path: n + ".png")) }
+    static func shot(_ v: NSView, _ k: CGFloat = 2) -> CGImage {
+        v.layoutSubtreeIfNeeded(); let z = v.bounds.size, r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(z.width * k), pixelsHigh: Int(z.height * k), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!; r.size = z
+        v.cacheDisplay(in: v.bounds, to: r); return r.cgImage!
+    }
+    /// 每種語言的設定、面板、便簽選單
+    static func look() {
+        for l in Lang.allCases {
+            Prefs.d.set(l.rawValue, forKey: "lang"); App.shared.speak(); let n = Note(); n.cat = .orange; n.text = T("hello"); n.w = 262; n.h = 222; n.lines = true; let s = Sheet.show(n, front: false)
+            let all: [(String, AnyView)] = [("settings", AnyView(SettingsView())), ("panel", AnyView(StatusView(cat: .orange) {})), ("looks", AnyView(Options.Looks(sheet: s, cat: .orange).frame(width: 252)))]
+            for (name, v) in all {
+                let h = NSHostingView(rootView: AnyView(v.background(Color.white).colorScheme(.light))), w = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false); w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua); w.contentView = h; w.setContentSize(h.fittingSize); save(shot(h), l.rawValue + "-" + name)
+            }
+            save(shot(s.contentView!), l.rawValue + "-note"); s.discard(); Toast.hide(); Store.erase(n)
+        }
+        Prefs.d.removeObject(forKey: "lang"); App.shared.speak(); print("圖在 \(out.path)")
+    }
+
+    // MARK: README 的圖。便簽、貓、腳印、提示都是 App 自己的畫面，在畫面外操作；後面的桌面和游標是畫的
+
+    static let z = CGSize(width: 700, height: 394), far: CGFloat = -30000
+    /// 台上的一張便簽：左上角放在哪裡
+    @MainActor final class Actor_ { let s: Sheet; var at: CGPoint
+        init(_ c: Cat, _ t: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, fur: Bool = false, lines: Bool = false, folded: Bool = false, alpha: Double = 1) {
+            let n = Note(); n.cat = c; n.text = t; n.w = w; n.h = h; n.look = fur ? .fur : .card; n.lines = lines; n.folded = folded; n.alpha = alpha
+            s = Sheet.show(n, front: false); s.setFrameOrigin(NSPoint(x: far + x, y: 300)); at = CGPoint(x: x, y: y); s.view.layoutSubtreeIfNeeded()
+        }
+    }
+    static func ctx(_ z: CGSize, _ k: CGFloat) -> CGContext { let c = CGContext(data: nil, width: Int(z.width * k), height: Int(z.height * k), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!; c.scaleBy(x: k, y: k); c.interpolationQuality = .high; return c }
+    static func put(_ c: CGContext, _ i: CGImage, _ r: CGRect, _ a: Double = 1, h: CGFloat = 394) {   // r 從左上角算
+        c.saveGState(); c.setAlpha(a); c.beginTransparencyLayer(auxiliaryInfo: nil); c.setAlpha(1); c.setShadow(offset: CGSize(width: 0, height: -7), blur: 20, color: CGColor(gray: 0, alpha: 0.26)); c.draw(i, in: CGRect(x: r.minX, y: h - r.minY - r.height, width: r.width, height: r.height)); c.endTransparencyLayer(); c.restoreGState()
+    }
+    /// 畫的桌面：一個打開的文件
+    static func desk(_ c: CGContext, _ z: CGSize, page: CGRect?) {
+        c.setFillColor(CGColor(srgbRed: 0.80, green: 0.88, blue: 0.89, alpha: 1)); c.fill(CGRect(origin: .zero, size: z)); guard let p = page else { return }
+        let r = CGRect(x: p.minX, y: z.height - p.maxY, width: p.width, height: p.height); c.saveGState(); c.setShadow(offset: CGSize(width: 0, height: -4), blur: 18, color: CGColor(gray: 0, alpha: 0.12)); c.addPath(CGPath(roundedRect: r, cornerWidth: 14, cornerHeight: 14, transform: nil)); c.setFillColor(CGColor(gray: 0.985, alpha: 1)); c.fillPath(); c.restoreGState()
+        for (i, g) in [0xF6B5AB, 0xF7D9A3, 0xB9DDC0].enumerated() { c.setFillColor(CGColor(srgbRed: CGFloat(g >> 16 & 255) / 255, green: CGFloat(g >> 8 & 255) / 255, blue: CGFloat(g & 255) / 255, alpha: 1)); c.fillEllipse(in: CGRect(x: r.minX + 16 + CGFloat(i) * 17, y: r.maxY - 25, width: 10, height: 10)) }
+        var y = r.maxY - 62, i = 0; let w: [CGFloat] = [0.42, 0, 0.94, 0.98, 0.9, 0.62, 0, 0.96, 0.92, 0.97, 0.35, 0, 0.95, 0.88, 0.96, 0.5]
+        while y > r.minY + 24 { let f = w[i % w.count]; if f > 0 { c.setFillColor(CGColor(gray: i == 0 ? 0.78 : 0.895, alpha: 1)); c.addPath(CGPath(roundedRect: CGRect(x: r.minX + 40, y: y, width: (r.width - 80) * f, height: i == 0 ? 12 : 8), cornerWidth: 4, cornerHeight: 4, transform: nil)); c.fillPath() }; y -= i == 0 ? 22 : 20; i += 1 }
+    }
+
+    static let say: [Lang: [String: String]] = [
+        .en: ["day": "Saturday", "a": "Buy cat litter", "b": "Wash the sheets", "c": "Bathe the cat (wish me luck)", "shop": "Groceries\n☐Milk\n☐Eggs\n☑Snacks (first things first)", "why": "Today’s excuse\nThe cat slept on my keyboard for four hours.", "mail": "Emails to answer\n☑Landlord\n☑Mom\n☐That one from March", "next": "Do it next week\n(written last week)", "bed": "Tonight\n☐Bed at eleven\n☐Actually bed at eleven", "gift": "For the cat\nTreats, a toy, better treats"],
+        .tw: ["day": "週六", "a": "買貓砂", "b": "洗被子", "c": "幫貓洗澡（祝我好運）", "shop": "超市\n☐牛奶\n☐雞蛋\n☑零食（最重要的先買）", "why": "今天的藉口\n貓在鍵盤上睡了四小時，報告沒寫成。", "mail": "要回的信\n☑房東\n☑媽媽\n☐三月寄來的那封", "next": "下週再說\n（上週寫的）", "bed": "今晚\n☐十一點睡\n☐真的十一點睡", "gift": "買給貓的\n罐頭、逗貓棒、更好的罐頭"],
+        .cn: ["day": "周六", "a": "买猫砂", "b": "洗被子", "c": "给猫洗澡（祝我好运）", "shop": "超市\n☐牛奶\n☐鸡蛋\n☑零食（最重要的先买）", "why": "今天的借口\n猫在键盘上睡了四个小时，报告没写成。", "mail": "要回的邮件\n☑房东\n☑妈妈\n☐三月发来的那封", "next": "下周再说\n（上周写的）", "bed": "今晚\n☐十一点睡\n☐真的十一点睡", "gift": "买给猫的\n罐头、逗猫棒、更好的罐头"],
+        .ja: ["day": "土曜日", "a": "猫砂を買う", "b": "シーツを洗う", "c": "猫をお風呂に（がんばれ私）", "shop": "スーパー\n☐牛乳\n☐たまご\n☑おやつ（最優先）", "why": "今日の言い訳\n猫がキーボードの上で4時間寝ていた。", "mail": "返信するメール\n☑大家さん\n☑お母さん\n☐3月のあれ", "next": "来週やる\n（先週書いた）", "bed": "今夜\n☐11時に寝る\n☐本当に11時に寝る", "gift": "猫に買うもの\nおやつ、おもちゃ、もっといいおやつ"]]
+
+    static func film() async {
+        let l = Words.now, w = say[l]!, name = l.rawValue; func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        func still(_ n: String, _ z: CGSize, _ all: [Actor_], page: CGRect?, _ more: (CGContext) -> Void = { _ in }) { let c = ctx(z, 2); desk(c, z, page: page); for a in all { put(c, shot(a.s.view), CGRect(origin: a.at, size: a.s.view.bounds.size), a.s.note.alpha, h: z.height) }; more(c); save(c.makeImage()!, name + "-" + n) }
+        // 六隻貓
+        still("cats", CGSize(width: 820, height: 440), [Actor_(.orange, w["why"]!, 34, 36, 232, 168, fur: true), Actor_(.white, w["shop"]!, 296, 24, 226, 176), Actor_(.calico, w["mail"]!, 552, 44, 234, 176, lines: true),
+            Actor_(.grey, w["next"]!, 48, 234, 220, 160, fur: true, lines: true), Actor_(.black, w["bed"]!, 298, 226, 232, 164, fur: true), Actor_(.siamese, w["gift"]!, 560, 246, 224, 160)], page: nil)
+        // 腳印：同一張便簽，三種清楚程度
+        let trio = [(1.0, CGFloat(40)), (0.65, 301), (0.35, 562)].map { Actor_(.grey, w["shop"]!, $0.1, 40, 218, 176, alpha: $0.0) }
+        still("paws", CGSize(width: 820, height: 300), trio, page: CGRect(x: 14, y: 14, width: 792, height: 330)) { c in
+            for a in trio { let p = Paws(a.s.note.alpha, a.s.note.cat.collar) { _ in }; p.frame = CGRect(x: 0, y: 0, width: 176, height: 22); let i = shot(p, 4), r = CGRect(x: a.at.x + 9, y: 240, width: 200, height: 36), q = CGRect(x: r.minX, y: 300 - r.maxY, width: r.width, height: r.height)
+                c.saveGState(); c.setShadow(offset: CGSize(width: 0, height: -3), blur: 10, color: CGColor(gray: 0, alpha: 0.2)); c.addPath(CGPath(roundedRect: q, cornerWidth: 18, cornerHeight: 18, transform: nil)); c.setFillColor(.white); c.fillPath(); c.restoreGState(); c.draw(i, in: CGRect(x: q.midX - 88, y: q.midY - 11, width: 176, height: 22)) }
+        }
+        for s in Sheet.all { s.discard(); Toast.hide() }
+
+        // 動圖：真的打字、打勾、收起、打開，一邊照時間拍
+        let me = Actor_(.orange, "", 178, 78, 280, 214, lines: false), others = [Actor_(.white, w["shop"]!, 582, 52, 220, 170, folded: true), Actor_(.black, w["bed"]!, 632, 52, 220, 170, folded: true), Actor_(.grey, w["next"]!, 582, 104, 220, 170, folded: true)]
+        var mouse = CGPoint(x: 600, y: 330), hand = false, caret = true, on = true, last: Data?, list: [(String, Int)] = []; let page = me.s.view.page, k: CGFloat = 1230.0 / 700, start = Date()
+        func frame() -> CGImage {
+            let c = ctx(z, k); desk(c, z, page: CGRect(x: 34, y: 34, width: 516, height: 440)); for a in others + [me] { put(c, shot(a.s.view), CGRect(origin: a.at, size: a.s.view.bounds.size)) }
+            if caret, !me.s.note.folded, let t = page.layoutManager, let b = page.textContainer { t.ensureLayout(for: b); let n = page.selectedRange().location, whole = (page.string as NSString).length
+                var r = n >= whole && t.extraLineFragmentRect.height > 0 ? t.extraLineFragmentRect : t.boundingRect(forGlyphRange: t.glyphRange(forCharacterRange: NSRange(location: max(0, n - 1), length: whole > 0 ? 1 : 0), actualCharacterRange: nil), in: b); r.origin.x = n >= whole && t.extraLineFragmentRect.height > 0 ? t.extraLineFragmentUsedRect.minX + 5 : r.maxX
+                let q = page.convert(NSPoint(x: r.minX + page.textContainerOrigin.x, y: r.midY + page.textContainerOrigin.y), to: me.s.view), v = me.s.view.bounds.height
+                if Int(Date().timeIntervalSince(start) / 0.5) % 2 == 0 || on { c.setFillColor(me.s.note.cat.collar); c.fill(CGRect(x: me.at.x + q.x + 0.5, y: z.height - me.at.y - (v - q.y) - 8.5, width: 1.6, height: 17)) } }
+            if let b = Bubble.w?.contentView { put(c, shot(b), CGRect(x: me.at.x + Shape.headSize.width + 6, y: me.at.y + (Shape.headSize.height - b.bounds.height) / 2 + 3, width: b.bounds.width, height: b.bounds.height)) }
+            let g = hand ? NSCursor.pointingHand : .arrow, i = g.image, h = g.hotSpot; var r = CGRect(origin: .zero, size: i.size); if let q = i.cgImage(forProposedRect: &r, context: nil, hints: [.ctm: NSAffineTransform(transform: AffineTransform(scale: 2))]) { c.draw(q, in: CGRect(x: mouse.x - h.x, y: z.height - mouse.y + h.y - i.size.height, width: i.size.width, height: i.size.height)) }
+            return c.makeImage()!
+        }
+        let step = 0.08; var going = true
+        let camera = Task { @MainActor in var n = 0; while going {
+            let i = frame(), d = i.dataProvider!.data! as Data; if d != last { last = d; let f = String(format: "\(name)-f%04d", n); save(i, f); list.append((f, Int(Date().timeIntervalSince(start) * 1000))) }
+            n += 1; let left = start.addingTimeInterval(Double(n) * step).timeIntervalSinceNow; if left > 0 { try? await Task.sleep(for: .seconds(left)) } else { await Task.yield(); n = Int(Date().timeIntervalSince(start) / step) + 1 } } }
+        func go(_ x: CGFloat, _ y: CGFloat, _ t: Double = 0.55) async { let a = mouse, n = Int(t / 0.04); for i in 1...n { let u = Double(i) / Double(n), e = CGFloat(u * u * (3 - 2 * u)); mouse = CGPoint(x: a.x + (x - a.x) * e, y: a.y + (y - a.y) * e); await wait(0.04) } }
+        func type(_ s: String) async { on = true; for (n, ch) in s.enumerated() { page.insertText(String(ch), replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(l == .en ? 0.045 : 0.1 + (n % 3 == 0 ? 0.03 : 0)) }; on = false }
+        func ring(_ i: Int) -> CGPoint { let t = page.layoutManager!, r = t.boundingRect(forGlyphRange: t.glyphRange(forCharacterRange: NSRange(location: i, length: 1), actualCharacterRange: nil), in: page.textContainer!), q = page.convert(NSPoint(x: page.textContainerOrigin.x + 9, y: r.midY + page.textContainerOrigin.y), to: me.s.view); return CGPoint(x: me.at.x + q.x, y: me.at.y + me.s.view.bounds.height - q.y) }
+        func tick(_ s: String) async { let i = (page.string as NSString).range(of: s).location - 1, p = ring(i); await go(p.x + 4, p.y + 5); hand = true; await wait(0.22); page.setSelectedRange(NSRange(location: i + 1, length: 0)); page.toggleTick(nil); page.setSelectedRange(NSRange(location: (page.string as NSString).length, length: 0)); await wait(0.75); hand = false }
+
+        await wait(0.5); await type(w["day"]!); await wait(0.2); page.insertNewline(nil); page.toggleList(nil); await wait(0.25); await type(w["a"]!); page.insertNewline(nil); await wait(0.15); await type(w["b"]!); page.insertNewline(nil); await wait(0.15); await type(w["c"]!); await wait(0.5)
+        me.s.view.hover(true); caret = false; await tick(w["a"]!); await tick(w["b"]!)
+        // 點貓頭收起來，滑鼠移開再回來看還有幾件，再點一下打開
+        let head = CGPoint(x: me.at.x + 24, y: me.at.y + 22); await go(head.x, head.y); hand = true; await wait(0.3); me.s.setFrameOrigin(NSPoint(x: far, y: 300)); me.s.fold(); await wait(0.35); hand = false; await go(head.x + 40, head.y + 92, 0.4); await wait(0.5)
+        await go(head.x + 2, head.y + 2, 0.4); hand = true; me.s.view.hover(true); await wait(1.3); me.s.view.hover(false); me.s.fold(); await wait(0.6); hand = false; await go(head.x + 330, head.y + 150, 0.5)
+        // 換貓
+        for c in [Cat.calico, .grey, .black, .siamese, .white] { me.s.wear(c); await wait(0.62) }; me.s.wear(.orange); await wait(1.1)
+        going = false; _ = await camera.value; let end = Int(Date().timeIntervalSince(start) * 1000)
+        try! JSONSerialization.data(withJSONObject: list.enumerated().map { [$1.0, ($0 + 1 < list.count ? list[$0 + 1].1 : end) - $1.1] as [Any] }).write(to: out.appending(path: name + "-film.json"))
+        for s in Sheet.all { s.discard(); Toast.hide() }; print("圖在 \(out.path)，\(list.count) 格，\(end) 毫秒")
+    }
+}

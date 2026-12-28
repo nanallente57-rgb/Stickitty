@@ -1,0 +1,175 @@
+import AppKit
+import Carbon.HIToolbox
+
+/// 測試版才有：自己操作自己。STEP=1 做一輪並存檔，STEP=2 重開後核對，STEP=show 擺好給人看
+@MainActor enum SelfTest {
+    static var bad = 0, n = 0
+    static func ok(_ s: String, _ b: Bool, _ more: @autoclosure () -> String = "") { n += 1; if !b { bad += 1 }; print((b ? "✓ " : "✗ ") + s + (b ? "" : "　" + more())) }
+    static func same(_ s: String, _ a: String, _ b: String) { ok(s, a == b, "要 \(b.debugDescription) 得 \(a.debugDescription)") }
+    static func wait(_ t: Double) async {   // 塞一個空事件，系統才會把前後的動作分開算（真的在用時每次按鍵都是一個事件）
+        NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: false); try? await Task.sleep(nanoseconds: UInt64(t * 1e9)) }
+    static func done() { print("\(n - bad)/\(n) 通過"); fflush(stdout); NSApp.terminate(nil) }
+
+    /// 測試的便簽會接走鍵盤，所以等人停手 8 秒才開始；中途有人真的按鍵就馬上結束，把鍵盤還回去
+    static var mine = false
+    static func quiet() async {
+        for i in 0... { if CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) > 8 { break }; if i == 240 { print("✗ 一直有人在打字，這次不測"); fflush(stdout); exit(3) }; await wait(0.25) }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in if !mine { print("✗ 有人在打字，測試停在這裡"); fflush(stdout); exit(3) }; return e }
+    }
+    static func key(_ w: NSWindow, _ c: UInt16, _ s: String, _ f: NSEvent.ModifierFlags = []) {
+        mine = true; defer { mine = false }
+        if f.contains(.command) {   // 讓系統自己換算字元，才和真的按鍵一樣
+            for d in [true, false] { let g = CGEvent(keyboardEventSource: nil, virtualKey: c, keyDown: d)!; g.flags = CGEventFlags(rawValue: UInt64(f.rawValue)); NSApp.sendEvent(NSEvent(cgEvent: g)!) }; return
+        }
+        for t in [NSEvent.EventType.keyDown, .keyUp] { NSApp.sendEvent(NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: c)!) }
+    }
+    /// 從 a 拖到 b（視窗裡的位置）；一樣就是點一下
+    static func drag(_ w: NSWindow, _ a: NSPoint, by d: CGPoint = .zero) {
+        let o = w.convertPoint(toScreen: a); var at = o; Sheet.mouse = { at }
+        func e(_ t: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: t, location: a, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
+        if d != .zero { for _ in 0..<2 { NSApp.postEvent(e(.leftMouseDragged), atStart: false) } }; NSApp.postEvent(e(.leftMouseUp), atStart: false)
+        let down = e(.leftMouseDown); at = o; Sheet.mouse = { let r = at; at = CGPoint(x: o.x + d.x, y: o.y + d.y); return r }; w.sendEvent(down); Sheet.mouse = { NSEvent.mouseLocation }
+    }
+    static func ring(_ p: Page, line: Int) -> NSPoint { p.convert(NSPoint(x: Page.inset.width + 7, y: Page.inset.height + CGFloat(line) * Page.row + 13), to: nil) }
+
+    static func go() { setvbuf(stdout, nil, _IOLBF, 0); let s = ProcessInfo.processInfo.environment["STEP"] ?? ""; Task { await wait(0.6); if s == "look" { Pictures.look(); return done() }; if s == "film" { await Pictures.film(); return done() }; if s == "heavy" { await heavy(); return done() }; if s != "ime" { await quiet() }; if s == "1" { await one() } else if s == "2" { await two() } else if s == "show" { show() } else if s == "ime" { await ime() } } }
+
+    static func one() async {
+        for x in Sheet.all { x.discard() }; Toast.hide(); for x in Store.notes { Store.erase(x) }; NSApp.deactivate(); await wait(0.5); let quiet = !NSApp.isActive, front = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
+        let a = Sheet.fresh(), p = a.view.page; await wait(0.2)
+        let lost = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: a, queue: nil) { _ in print("鍵盤被別的視窗拿走，重來"); fflush(stdout); exit(4) }; if !a.isKeyWindow { print("鍵盤被別的視窗拿走，重來"); fflush(stdout); exit(4) }
+        ok("新增後馬上可以打字", a.isKeyWindow && a.firstResponder === p); ok("沒有把 App 叫到前景", !quiet || NSWorkspace.shared.frontmostApplication?.localizedName == front, "\(front) → \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")，isActive \(NSApp.isActive)"); if !quiet { print("（測試 App 一開始就在前景，這項沒測到）") }
+        if ProcessInfo.processInfo.environment["UNDO"] != nil {
+            func ins(_ x: String) { p.insertText(x, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+            let u = p.undoManager!; func say(_ x: String) { print(x, p.string.debugDescription, "level", u.groupingLevel, "undo", u.canUndo, "redo", u.canRedo, "byEvent", u.groupsByEvent) }
+            if ProcessInfo.processInfo.environment["UNDO"] == "ime" { p.setMarkedText("ㄓ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0)); say("mark"); await wait(0.1) }
+            ins("這"); say("a"); await wait(0.1); ins("週"); say("b"); await wait(0.1); key(a, 36, "\r"); say("ret"); await wait(0.1); ins("甲"); say("c"); await wait(0.1); p.toggleList(nil); say("list"); await wait(0.1); p.toggleTick(nil); say("tick"); await wait(0.1)
+            for _ in 0..<7 { u.undo(); say("undo"); await wait(0.05) }; for _ in 0..<7 { u.redo(); say("redo"); await wait(0.05) }; return done()
+        }
+        // 注音：先是還沒選好的字，再選字
+        p.setMarkedText("ㄓㄜˋ", selectedRange: NSRange(location: 3, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0)); ok("組字中有底線", p.hasMarkedText())
+        p.setMarkedText("這週", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0)); p.insertText("這週", replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(0.03); same("組字後的內容", p.string, "這週"); ok("組完了", !p.hasMarkedText())
+        key(a, 36, "\r"); await wait(0.03); key(a, 37, "L", [.command, .shift]); await wait(0.03); same("⇧⌘L 變待辦", p.string, "這週\n☐")
+        p.setMarkedText("ㄏㄨㄟˊ", selectedRange: NSRange(location: 4, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(0.03); same("待辦裡組字", p.string, "這週\n☐ㄏㄨㄟˊ"); p.insertText("回信給阿姨", replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(0.03); same("待辦裡選字", p.string, "這週\n☐回信給阿姨")
+        key(a, 36, "\r"); p.insertText("買咖啡豆", replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(0.03); key(a, 36, "\r"); await wait(0.03); same("Return 接下一項", p.string, "這週\n☐回信給阿姨\n☐買咖啡豆\n☐")
+        key(a, 36, "\r"); await wait(0.03); same("空的一項再按就離開", p.string, "這週\n☐回信給阿姨\n☐買咖啡豆\n"); p.insertText("普通的字", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await wait(0.2); drag(a, ring(p, line: 1)); await wait(0.03); same("點圓圈打勾", p.string, "這週\n☑回信給阿姨\n☐買咖啡豆\n普通的字")
+        let st = p.textStorage!; ok("做完的畫掉", st.attribute(.strikethroughStyle, at: 5, effectiveRange: nil) != nil && st.attribute(.strikethroughStyle, at: 12, effectiveRange: nil) == nil); ok("標題比較大", (st.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize == 16)
+        key(a, 6, "z", .command); await wait(0.03); same("⌘Z 復原打勾", p.string, "這週\n☐回信給阿姨\n☐買咖啡豆\n普通的字"); key(a, 6, "Z", [.command, .shift]); await wait(0.03); same("⇧⌘Z 重做", p.string, "這週\n☑回信給阿姨\n☐買咖啡豆\n普通的字")
+        for _ in 0..<30 { key(a, 6, "z", .command); await wait(0.01) }; await wait(0.03); same("一路復原到空的", p.string, ""); for _ in 0..<30 { key(a, 6, "Z", [.command, .shift]); await wait(0.01) }; await wait(0.03); same("一路重做回來", p.string, "這週\n☑回信給阿姨\n☐買咖啡豆\n普通的字")
+        // 游標不停在圓圈前面
+        p.setSelectedRange(NSRange(location: 4, length: 0)); p.moveLeft(nil); ok("往左走過圓圈到上一行", p.selectedRange().location == 2, "\(p.selectedRange())"); p.moveRight(nil); ok("往右走過圓圈", p.selectedRange().location == 4, "\(p.selectedRange())")
+        p.setSelectedRange(NSRange(location: 4, length: 0)); key(a, 51, "\u{7f}"); await wait(0.03); same("退格拿掉圓圈", p.string, "這週\n回信給阿姨\n☐買咖啡豆\n普通的字"); key(a, 6, "z", .command); await wait(0.03); same("復原退格", p.string, "這週\n☑回信給阿姨\n☐買咖啡豆\n普通的字")
+        p.setSelectedRange(NSRange(location: (p.string as NSString).length, length: 0)); p.insertText("\n- [ ] 貼一\n- [x] 貼二", replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(0.03); same("貼上 Markdown 待辦", p.string, "這週\n☑回信給阿姨\n☐買咖啡豆\n普通的字\n☐貼一\n☑貼二")
+        NotificationCenter.default.removeObserver(lost)
+        // 拖、拉大小、收起、打開
+        let f = a.frame; drag(a, NSPoint(x: 120, y: f.height - 24), by: CGPoint(x: -40, y: -30)); ok("拖著走", a.frame.origin == CGPoint(x: f.minX - 40, y: f.minY - 30) && a.frame.size == f.size, "\(f) → \(a.frame)"); ok("拖的時候不收起來", !a.note.folded)
+        var g = a.frame; drag(a, NSPoint(x: g.width - 3, y: 3), by: CGPoint(x: 50, y: -40)); ok("拉右下角變大", a.frame.width == g.width + 50 && a.frame.height == g.height + 40 && a.frame.maxY == g.maxY, "\(g) → \(a.frame)")
+        g = a.frame; drag(a, NSPoint(x: 2, y: 90), by: CGPoint(x: 900, y: 0)); ok("不會小過最小", a.frame.width == Sheet.least.width && a.frame.maxX == g.maxX); drag(a, NSPoint(x: 2, y: 90), by: CGPoint(x: -100, y: 0)); g = a.frame
+        drag(a, NSPoint(x: 22, y: g.height - 24)); ok("點貓頭收起來", a.note.folded && a.frame.size == Shape.headSize && a.frame.origin.x == g.minX && a.frame.maxY == g.maxY, "\(a.frame)"); ok("收起來後不佔鍵盤", !a.isKeyWindow)
+        a.view.hover(true); await wait(0.1); a.view.hover(false); drag(a, NSPoint(x: 20, y: 20)); ok("再點打開，大小位置一樣", a.frame == g, "\(g) → \(a.frame)")
+        a.fold(); let v = a.screen!.visibleFrame; a.setFrameOrigin(NSPoint(x: v.maxX - 50, y: v.minY + 5)); a.keep(); let head = a.frame; a.fold(); ok("在角落打開不會跑出螢幕", v.contains(a.frame), "\(a.frame)"); a.fold(); ok("沒搬動就收回原位", a.frame == head, "\(head) → \(a.frame)"); a.fold(); a.setFrameOrigin(g.origin); a.keep()
+        // 滑鼠停在上面，連續收起、打開：右上角的按鈕要回得來
+        do {
+            func tools() -> Bool { a.view.subviews.compactMap { $0 as? Tool }.allSatisfy { $0.alphaValue == 1 && !$0.isHidden } && a.view.subviews.compactMap { $0 as? NSTextField }.allSatisfy { $0.alphaValue == 0 } }
+            func moved() { a.view.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 24, y: a.frame.height - 24), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: a.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!) }
+            let head = CGPoint(x: a.frame.minX + 24, y: a.frame.maxY - 24); a.orderFrontRegardless(); Sheet.mouse = { head }; a.view.hover(true); await wait(0.25); ok("滑過去按鈕出來", tools())
+            for _ in 0..<6 { a.fold(); await wait(0.03) }; await wait(0.4); ok("快速收合後按鈕還在", !a.note.folded && tools())
+            var lost = 0; for i in 0..<25 { a.fold(); a.fold(); moved(); if i % 2 == 0 { a.orderOut(nil); await wait(0.07); a.orderFrontRegardless() } else { await wait(0.07) }; await wait(0.15); if !tools() { lost += 1 } }   // 一半的次數讓系統這時找不到視窗，像電腦很忙的時候
+            ok("收合後滑鼠一動按鈕就在，電腦忙也一樣", lost == 0, "25 次有 \(lost) 次不見")
+            Sheet.mouse = { CGPoint(x: head.x - 300, y: head.y) }; a.fold(); a.fold(); await wait(0.4); ok("滑鼠不在上面就只有件數", !tools()); a.view.hover(false); Sheet.mouse = { NSEvent.mouseLocation }
+        }
+        // 透明度的腳印：點第幾個就留到第幾個，拖著也一樣
+        do {
+            var got: [Double] = []; let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 150, height: 22), styleMask: .borderless, backing: .buffered, defer: false); w.isReleasedWhenClosed = false; let v = Paws(1, Cat.orange.collar) { got.append(($0 * 100).rounded() / 100) }; w.contentView = v
+            func tap(_ x: CGFloat, to y: CGFloat) { func e(_ t: NSEvent.EventType, _ x: CGFloat) -> NSEvent { NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: 11), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }; NSApp.postEvent(e(.leftMouseDragged, y), atStart: false); NSApp.postEvent(e(.leftMouseUp, y), atStart: false); v.mouseDown(with: e(.leftMouseDown, x)) }
+            tap(75, to: 75); ok("點中間的腳印", got == [0.65], "\(got)"); tap(75, to: -40); ok("拖到最左邊留一個", got.last == 0.3 && Paws.steps(0.3) == 1, "\(got)"); tap(5, to: 400); ok("拖到最右邊全亮", got.last == 1 && Paws.steps(1) == 15, "\(got)")
+        }
+        // 語言
+        ok("照系統猜語言", ["zh-Hant-TW", "zh-HK", "zh-Hans-CN", "zh-Hans-HK", "ja-JP", "en-GB", "fr-FR"].map { Lang.of($0) } == [.tw, .tw, .cn, .cn, .ja, .en, .en]); let was = Prefs.d.string(forKey: "lang")
+        for (l, w) in [(Lang.en, "New Note"), (.ja, "新しいふせん"), (.cn, "新建便签"), (.tw, "新增便簽")] { Prefs.d.set(l.rawValue, forKey: "lang"); App.shared.speak(); ok("換成 \(l.name)", T("new") == w && NSApp.mainMenu!.items[1].submenu!.items[0].title == w && a.view.subviews.compactMap { ($0 as? Tool)?.toolTip }.contains(T("fold"))) }
+        Prefs.d.set(was, forKey: "lang"); App.shared.speak()
+        ok("還有幾件", [Words.left(2, 1), Words.left(0, 3), Words.left(0, 0)] == [T("left", 2), T("allDone"), ""] && T("left", 2).contains("2"))
+        // 選單列圖示：選單和面板換著用
+        Prefs.d.set(true, forKey: "panel"); App.shared.face(); App.shared.tapped(); await wait(0.2); let sp = StatusPanel.shared; ok("點圖示打開面板", sp.isVisible && sp.frame.height > 150, "\(sp.frame)"); App.shared.tapped(); ok("再點收起來", !sp.isVisible)
+        Prefs.d.set(false, forKey: "panel"); App.shared.face(); a.makeKey(); await wait(0.05)
+        // 換貓、換紙、透明度、浮不浮
+        a.wear(.siamese); a.paper(.fur); a.paper(lines: true); a.fade(0.6); a.toggleTop(); ok("不浮在上面", a.level == .normal)
+        // 好幾張
+        let b = Sheet.fresh(), c = Sheet.fresh(); ok("新的一張不會蓋在一起", b.frame.origin != c.frame.origin); ok("新的跟著上次的紙、換一隻貓", b.note.look == .fur && b.note.lines && b.note.cat != c.note.cat); b.view.page.insertText("第二張\n第二行", replacementRange: NSRange(location: NSNotFound, length: 0)); b.fold()
+        c.discard(); ok("空白的直接丟", Store.bin.isEmpty && Store.shown.count == 2); let d = Sheet.fresh(); d.view.page.insertText("要丟掉的", replacementRange: NSRange(location: NSNotFound, length: 0)); let dn = d.note; d.discard(); ok("有字的進最近刪除", Store.bin.count == 1 && Toast.window != nil); await wait(0.3); Sheet.rescue(dn); Toast.hide(); ok("救回來", Store.bin.isEmpty && Sheet.of(dn) != nil && Sheet.of(dn)!.view.page.string == "要丟掉的"); Sheet.of(dn)!.discard(); Toast.hide()
+        Sheet.hideAll(true); ok("全部隱藏", Sheet.all.allSatisfy { !$0.isVisible }); Sheet.hideAll(false); ok("全部顯示", Sheet.all.allSatisfy { $0.isVisible })
+        await clean(); a.write(); a.view.page.setSelectedRange(NSRange(location: 2, length: 0)); a.view.page.insertText("！", replacementRange: NSRange(location: NSNotFound, length: 0)); a.view.page.cancelOperation(nil); ok("Esc 還鍵盤", !a.isKeyWindow && a.isVisible)
+        done()   // 剛打的字還沒到 0.4 秒就結束，也要存到
+    }
+    // MARK: 刪掉的真的刪掉
+    static func file(_ s: String) -> URL { Store.folder.appending(path: s) }
+    static func there(_ s: String) -> Bool { FileManager.default.fileExists(atPath: file(s).path) }
+    /// App 自己的整個資料夾（便簽、設定、暫存、快取）裡，哪些檔案還有這段字
+    static func holding(_ s: String) -> [String] {
+        let home = URL(fileURLWithPath: NSHomeDirectory()), a = Data(s.utf8), b = s.data(using: .utf16LittleEndian)!; var l: [String] = []
+        for case let u as URL in FileManager.default.enumerator(at: home, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])! { if (try? u.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true, let d = try? Data(contentsOf: u), d.range(of: a) != nil || d.range(of: b) != nil { l.append(u.lastPathComponent) } }; return l
+    }
+    static func thrown(_ days: Double, _ t: String) -> Note { let n = Note(); n.text = t; n.gone = Date().addingTimeInterval(-days * 86400); return n }
+    static func clean() async {
+        let s = Sheet.fresh(), n = s.note, w = "找不到我\(Int.random(in: 100000...999999))"; s.view.page.insertText(w, replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(0.7); ok("寫的字只在自己那個檔案裡", holding(w) == [n.id + ".json"], "\(holding(w))")
+        s.discard(); Toast.hide(); ok("最近刪除的還留著", holding(w) == [n.id + ".json"]); Store.erase(n); Store.flush(); await wait(0.5); ok("永久刪除後哪裡都找不到那段字", holding(w).isEmpty, "\(holding(w))")
+        let old = thrown(30.1, "過期的"), new = thrown(29.9, "還沒過期的"); Store.add(old); Store.add(new); let put = there(old.id + ".json"); NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil); await wait(0.2)
+        ok("一直開著，換日時也會清掉滿 30 天的", put && !there(old.id + ".json") && !Store.has(old)); ok("沒滿 30 天的不動", there(new.id + ".json") && Store.has(new)); Store.erase(new)
+        let late = thrown(30.1, "選單開著時過期"); Store.add(late); App.shared.menuNeedsUpdate(NSMenu()); ok("別的選單不會動到它", Store.has(late)); App.shared.openMenu(); ok("打開選單前也會清", !Store.has(late)); Store.add(late); Store.erase(late); Sheet.rescue(late); ok("剛好過期時按救回來，還是救得回來", there(late.id + ".json") && late.gone == nil); Sheet.of(late)?.discard(); Toast.hide(); Store.erase(late)
+        // 留給重開後看：過期的、沒過期的，和三種寫到一半的
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; func leave(_ n: Note, _ id: String, _ f: String) { n.id = id; try! e.encode(n).write(to: file(f)) }
+        leave(thrown(31, "重開前就過期"), "t-old", "t-old.json"); leave(thrown(2, "剛刪的"), "t-new", "t-new.json"); leave(thrown(2, "寫到一半"), "t-new", "t-new.json.tmp"); leave(thrown(2, "只剩這份"), "t-only", "t-only.json.tmp"); try! Data("{\"id\":\"t-bad".utf8).write(to: file("t-bad.json.tmp"))
+    }
+    /// 做很多事，看 App 自己的資料夾會不會一直變大
+    static func size() -> (Int, Int) {
+        var n = 0, b = 0; for case let u as URL in FileManager.default.enumerator(at: URL(fileURLWithPath: NSHomeDirectory()), includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey])! { let v = try? u.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]); if v?.isRegularFile == true { n += 1; b += v?.fileSize ?? 0 } }; return (n, b)
+    }
+    static func heavy() async {
+        for x in Sheet.all { x.discard() }; Toast.hide(); Store.notes.forEach(Store.erase); var marks: [(Int, Int)] = []
+        func round() async {
+            let a = Note(); Store.add(a); let s = Sheet.show(a, front: false), p = s.view.page
+            for i in 0..<1500 { p.insertText(i % 40 == 39 ? "\n" : "貓", replacementRange: NSRange(location: NSNotFound, length: 0)); Store.save(a); if i % 100 == 0 { await wait(0) } }
+            for c in Cat.allCases { s.wear(c); s.paper(.fur, lines: true); s.paper(.card, lines: false); s.fade(0.5) }; s.discard(); Toast.hide(); Store.erase(a)
+            for i in 0..<150 { let n = Note(); n.text = "第 \(i) 張\n☐做這個"; Store.add(n); let t = Sheet.show(n, front: false); t.view.page.toggleTick(nil); t.fold(); t.fold(); t.discard(); Toast.hide(); App.shared.openMenu(); Prefs.d.set(i % 2 == 0, forKey: "panel"); Store.erase(n); if i % 20 == 0 { await wait(0) } }
+            Prefs.d.set(false, forKey: "panel"); await wait(1.5); marks.append(size())
+        }
+        for _ in 0..<4 { await round() }; print("每輪存檔約 1650 次、開關便簽 151 張之後：" + marks.map { "\($0.0) 個檔案 \($0.1) 位元組" }.joined(separator: "；"))
+        ok("檔案數沒有變多", marks.last!.0 <= marks[0].0); ok("大小沒有一直長", marks.last!.1 <= marks[0].1 + 256)
+    }
+    static func cleaned() {
+        ok("重開時清掉滿 30 天的", !there("t-old.json")); ok("沒滿的還在，內容是原本那份", Store.bin.contains { $0.id == "t-new" && $0.text == "剛刪的" }); ok("只剩一份的救回來", there("t-only.json") && Store.bin.contains { $0.id == "t-only" })
+        let l = (try? FileManager.default.contentsOfDirectory(atPath: Store.folder.path)) ?? []; ok("沒有留下寫到一半的檔案", !l.contains { !$0.hasSuffix(".json") }, "\(l)"); for id in ["t-new", "t-only"] { Store.notes.filter { $0.id == id }.forEach(Store.erase) }
+    }
+    /// 用真的拼音輸入法打字：會把輸入法切過去兩三秒，打完切回來
+    static func ime() async {
+        let old = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+        for id in ["com.apple.inputmethod.TCIM.Pinyin", "com.apple.inputmethod.SCIM.ITABC"] {
+            guard let src = (TISCreateInputSourceList([kTISPropertyInputModeID: id] as CFDictionary, false)?.takeRetainedValue() as? [TISInputSource])?.first else { print("沒有 \(id)"); continue }
+            let a = Sheet.fresh(), p = a.view.page; await wait(0.2); TISSelectInputSource(src); await wait(1.6); var saw = false
+            func press(_ c: Int) async { for d in [true, false] { let g = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(c), keyDown: d)!; g.flags = []; NSApp.sendEvent(NSEvent(cgEvent: g)!) }; await wait(0.09); if p.hasMarkedText() { saw = true } }
+            let k = ["m": kVK_ANSI_M, "a": kVK_ANSI_A, "i": kVK_ANSI_I, "n": kVK_ANSI_N, "u": kVK_ANSI_U, "k": kVK_ANSI_K, "f": kVK_ANSI_F, "e": kVK_ANSI_E]
+            func type(_ s: String) async { for c in s { await press(k[String(c)]!) }; await press(kVK_Space); if p.hasMarkedText() { await press(kVK_Space) }; if p.hasMarkedText() { await press(kVK_Return) } }
+            p.toggleList(nil); await type("mainiunai"); let one = p.string; await press(kVK_Return); await type("kafei"); await press(kVK_Return); await press(kVK_Return)
+            ok("\(id.split(separator: ".").last!)：組字、選字、接下一項、離開清單", saw && one.count > 2 && p.string.hasPrefix(one + "\n☐") && p.string.hasSuffix("\n") && !p.hasMarkedText(), "saw \(saw)"); print("  打出來的：\(p.string.debugDescription)"); a.discard(); Toast.hide()
+        }
+        TISSelectInputSource(old); done()
+    }
+    static func two() async {
+        cleaned()
+        ok("兩張都回來", Sheet.all.count == 2, "\(Sheet.all.count)"); guard Sheet.all.count == 2 else { return done() }; let a = Sheet.all[0], b = Sheet.all[1]
+        same("內容", a.view.page.string, "這週！\n☑回信給阿姨\n☐買咖啡豆\n普通的字\n☐貼一\n☑貼二"); ok("貓、紙、虛線、透明度、層級", a.note.cat == .siamese && a.note.look == .fur && a.note.lines && a.alphaValue == 0.6 && a.level == .normal, "\(a.note.cat) \(a.alphaValue)"); ok("收起來的還是收著", b.note.folded && b.frame.size == Shape.headSize); same("收起來的內容", b.note.text, "第二張\n第二行"); ok("最近刪除還在", Store.bin.count == 1)
+        print("位置 \(a.frame) \(b.frame)"); b.fold(); ok("打開還是原來的大小", b.frame.width == 250 && b.frame.height == 218); b.fold(); done()
+    }
+    static func show() {
+        for x in Sheet.all { x.discard() }; Toast.hide(); for x in Store.notes { Store.erase(x) }
+        let v = NSScreen.screens[0].visibleFrame, H = NSScreen.screens[0].frame.maxY, o = CGPoint(x: v.minX + 60, y: H - v.maxY + 60)
+        let list = "這週\n☑訂回家的車票\n☐回信給阿姨\n☐把底片拿去沖\n☐買咖啡豆", l: [(Cat, Note.Look, Bool, String, Bool)] = [(.white, .card, false, "週四聚餐\n牆上的畫換一張\n問問看週末誰有空\n想一下要帶什麼點心", false), (.orange, .card, true, list, false), (.black, .fur, true, list, false), (.grey, .fur, false, list, false), (.calico, .card, true, "", false), (.siamese, .fur, true, "一整段比較長的字會自己換行，虛線要對得上每一行，Mixed English 和 emoji 🐱 也一樣高。\n☐待辦太長的時候也要換行，而且第二行要對齊上面的字\n☑做完的也一樣，長的時候每一行都要畫掉才對", false), (.white, .card, false, "白", true), (.black, .card, false, "想看的電影\n☐東京物語", true), (.calico, .card, false, "三", true)]
+        for (n, x) in l.enumerated() { let m = Note(); m.cat = x.0; m.look = x.1; m.lines = x.2; m.text = x.3; m.folded = x.4; m.x = o.x + CGFloat(n % 3) * 280 + (x.4 ? 20 : 0); m.y = o.y + CGFloat(n / 3) * 246; Store.add(m); Sheet.show(m) }
+        Sheet.all[1].view.hover(true); Sheet.all[7].view.hover(true); print("擺好了 \(Sheet.all.map { $0.windowNumber })")
+        if ProcessInfo.processInfo.environment["MENU"] != nil { SettingsWindow.show(); let gone = Sheet.all[4]; gone.view.page.insertText("丟", replacementRange: NSRange(location: 0, length: 0)); gone.discard()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { let s = Sheet.all[1]; Options.menu(s).popUp(positioning: nil, at: NSPoint(x: 190, y: 180), in: s.view) } }
+        if ProcessInfo.processInfo.environment["PANEL"] != nil { let gone = Sheet.all[4]; gone.view.page.insertText("丟掉的", replacementRange: NSRange(location: 0, length: 0)); gone.discard(); Prefs.d.set(true, forKey: "panel"); App.shared.face(); SettingsWindow.show(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { App.shared.tapped() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 9) { NSApp.terminate(nil) }
+    }
+}

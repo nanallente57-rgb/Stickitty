@@ -1,0 +1,7 @@
+.DS_Store
+.signing
+__pycache__/
+mac/build*.noindex/
+windows/build/
+示意圖/
+icon/候選.png
