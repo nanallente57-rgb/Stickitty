@@ -63,7 +63,7 @@ Stickitty 不連網路，也不寫使用紀錄。Mac 版在沙盒裡執行，沒
 
 ## 還沒測完的
 
-Windows 版在 GitHub 的 Windows 電腦（Windows Server 2022 和 2025）上測過：待辦、打字、存檔、收起來和重開都正常。一般的 Windows 10 和 11 電腦、中文和日文輸入法、選單的毛玻璃，我還沒有好好測過。碰到問題請開 [issue](../../issues)。
+Windows 版在 GitHub 的 Windows 電腦（Windows Server 2022 和 2025）上測過：待辦、打字、存檔、收起來和重開都正常。一般的 Windows 10 和 11 電腦、中文和日文輸入法、選單的毛玻璃，我還沒有好好測過。多個螢幕在兩邊都還沒試。碰到問題請開 [issue](../../issues)。
 
 ## 編譯
 
