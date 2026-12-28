@@ -31,7 +31,7 @@ While working on a Mac, `zsh windows/build.sh` makes a quick build with the C# c
 
 - `zsh tests/run.sh`: the Mac app. It needs the keyboard, so it waits until you have not typed for 8 seconds, and starts over if you do.
 - `zsh tests/run.sh ime`: typing with the real Pinyin input method, which is switched on for a few seconds.
-- `zsh tests/windows.sh`: the Windows app, in the CrossOver bottle, without showing anything. Add `show` to save pictures of every language to `windows/build/看`. The bottle cannot show the blurred menus or crossed-out text, and has no Chinese or Japanese input method.
+- `zsh tests/windows.sh`: the Windows app, in the CrossOver bottle, without showing anything. Add `show` to save pictures of every language to `windows/build/看`. The bottle cannot show crossed-out text, and has no Chinese or Japanese input method.
 - `tests/windows.ps1`: the Windows app on real Windows. It uses the mouse and the keyboard and clears the notes, so it only runs on GitHub's machines.
 
 ## The pictures in the README

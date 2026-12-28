@@ -79,7 +79,7 @@ To uninstall, turn off Open at login, then delete the app and the folder above.
 
 ## Not fully tested
 
-The Windows version was tested on a Windows 11 PC and on GitHub's Windows Server 2022 and 2025 machines. To-dos, typing, saving, collapsing and reopening all work. It hasn't been run on Windows 10 yet, and I haven't looked closely at Chinese and Japanese input methods or the blurred menus on Windows. Multiple displays are untested on both systems. Please open an [issue](../../issues) if something breaks.
+The Windows version was tested on a Windows 11 PC and on GitHub's Windows Server 2022 and 2025 machines. To-dos, Chinese and Japanese input methods, saving, collapsing and reopening all work. It hasn't been run on Windows 10 yet, and multiple displays are untested on both systems. Please open an [issue](../../issues) if something breaks.
 
 ## Building
 
