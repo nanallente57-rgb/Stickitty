@@ -5,3 +5,6 @@ mac/build*.noindex/
 windows/build/
 示意圖/
 icon/候選.png
+
+# 要公開的檔案（Windows 版從 GitHub 拿）
+/發布檔/

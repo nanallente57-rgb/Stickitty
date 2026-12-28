@@ -1,6 +1,9 @@
 name: Windows
 # 在 GitHub 的 Windows 電腦上編譯、測試
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore: ['**.md', 'docs/**', 'mac/**']
+  workflow_dispatch:
 permissions:
   contents: write      # 把結果和截圖放到 refs/ci/…（不是分支，頁面上看不到），用 git 就能拿
 concurrency:

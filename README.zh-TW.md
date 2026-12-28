@@ -1,61 +1,28 @@
-<p align="center"><img src="docs/images/icon.png" width="128" alt="Stickitty 圖示"></p>
+<img src="docs/images/icon.png" width="96" alt="">
 
-<h1 align="center">Stickitty</h1>
+# Stickitty
 
-<p align="center"><b>每一張便簽，都有一隻貓趴在上面。</b><br>
-做完一件事打個勾，牠會對你眨眼。<br>點一下牠的頭，便簽就收起來，只剩一顆小貓頭在螢幕上等你。</p>
+[English](README.md) | Traditional Chinese | [Simplified Chinese](README.zh-CN.md) | [Japanese](README.ja.md)
 
-<p align="center">
-  <a href="../../releases/latest"><b>下載 Mac／Windows 版</b></a> · 免費<br>
-  <sub>Mac：macOS 26 以上、Apple 晶片，1 MB · Windows：10 或 11，一個小檔案，測試版</sub>
-</p>
+貼在螢幕上的便簽 App，Mac 和 Windows 都有。每張便簽的左上角有一隻貓，做完一件待辦打個勾，牠會眨一下眼。
 
-<p align="center"><a href="README.md">English</a> · Traditional Chinese · <a href="README.zh-CN.md">Simplified Chinese</a> · <a href="README.ja.md">Japanese</a></p>
+![一張橘貓便簽：打三件待辦、勾掉兩件，點貓頭收成一顆頭，再點一下打開，接著換成其他五種貓](docs/images/zh-TW/demo.gif)
 
-<p align="center"><img src="docs/images/zh-TW/demo.gif" width="820" alt="一張趴著橘貓的便簽。打了三件待辦，勾掉兩件，每勾一次貓就眨一下眼。點貓頭，便簽收成一顆小貓頭，滑鼠移上去說還有 1 件；再點一下又打開，接著另外五隻貓輪流出場"></p>
+便簽是真的畫面，後面的桌面和游標是畫的。
 
-<p align="center"><sub>便簽是 App 裡真的畫面，後面的桌面和游標是畫的。</sub></p>
+Mac 版需要 macOS 26 以上和 Apple 晶片，下載 0.6 MB。Windows 版需要 Windows 10（1903 以後）或 11，是一個 0.2 MB 的檔案。都是免費的。
 
-## 六隻貓，都閒著
+這裡只放文字和待辦，沒有圖片、提醒和同步，也沒有手機版。
 
-白貓、橘貓、三花、灰貓、黑貓、暹羅。每開一張新便簽就換一隻來，紙的顏色、項圈的顏色都跟著牠。有特別喜歡的，到設定裡指定，以後每次都是牠。
+## 安裝
 
-![六張便簽，六隻不同的貓：今天的藉口、超市、要回的信、下週再說、今晚、買給貓的](docs/images/zh-TW/cats.png)
+**Mac。** 下載[最新版](../../releases/latest)的 `Stickitty-mac.zip`，解壓縮後把 Stickitty 拖到「應用程式」。這是業餘做的東西，沒有付費給蘋果公證，所以第一次打開會被 macOS 擋下來。到「系統設定 › 隱私權與安全性」按「強制打開」就可以了（[蘋果的說明](https://support.apple.com/zh-tw/102445)）。
 
-- **你做完事，牠比你還高興。** 每打一個勾，貓就眨一下眼。為了看牠眨眼，你可能會開始把已經做完的事也寫上去。
-- **收起來，位子還在。** 點貓頭，便簽不見了，貓留在原地。滑鼠移過去，牠會告訴你這張寫什麼、還有幾件。
-- **叫了就來。** 在哪個 App 裡都行，按 **⌃⌥N**，滑鼠旁邊就多一隻貓，馬上可以打字。寫完按 **Esc**，回去做原本的事。
-- **也懂得躲。** 要分享螢幕了，按 **⌃⌥H** 全部躲起來，再按一次全部回來。
+**Windows。** 下載[最新版](../../releases/latest)的 `Stickitty.exe`，放在哪裡都可以，直接打開，不用安裝。檔案沒有買簽章，Windows 可能會跳出警告，按「其他資訊」，再按「仍要執行」。
 
-## 透明度不用拉，用踩的
+想讓便簽在重開機後自己回來，到設定裡打開「登入時打開」。
 
-便簽可以調透明，看得到後面的字。這裡沒有滑桿，只有一排貓腳印：腳印越多越清楚，少踩幾步，貓就淡到背景裡。腳印的顏色跟著項圈走，打勾的顏色也是。
-
-![同一張便簽放在文件上：15 個腳印完全清楚，8 個半透明，2 個很淡](docs/images/zh-TW/paws.png)
-
-## 拿掉貓，也是一張好用的便簽
-
-- **待辦很順手。** 按 **⇧⌘L**，這一行前面就多一個圓圈；按 Return 接著寫下一件。做完的會變淡、畫掉。
-- **邊打邊存。** 結束也好，重開機也好，明天再打開，便簽還在原來的位置，收著的還是收著。
-- **刪錯了不怕。** 刪掉的便簽會在「最近刪除的」放 30 天，點一下就救回來。
-- **可以打扮。** 白底或毛色、素面或虛線、大小隨你拉，要不要一直浮在最上面也由你決定。
-- **四種語言。** 正體中文、簡體中文、英文、日文，平常跟著系統，設定裡可以換。
-
-## 走路很輕
-
-- **小小一隻。** Mac 版約 1 MB，Windows 版是一個 0.2 MB 的檔案。你不碰它的時候，它什麼都不做。
-- **不出門。** 不用註冊，沒有廣告，不連網路。Mac 版連上網的權限都沒有。
-- **便簽是你的。** 一張一個小文字檔，只放在你自己的電腦上，[格式很簡單](shared/note-format.md)。Mac 和 Windows 用同一種，搬過去就能看。
-
-## 它會留下什麼、留多久
-
-便簽和設定都在同一個地方：Mac 是 `~/Library/Containers/app.stickitty.Stickitty`，Windows 是 `%APPDATA%\Stickitty`。沒有使用紀錄，也不會另外留一份副本。
-
-便簽會一直留著，到你刪掉為止。刪掉的先在「最近刪除的」放 30 天，時間到就真的刪除，App 一直開著也一樣。想馬上清掉，按「清空…」就好。你自己做的備份（例如時光機）裡，會有它自己的一份。
-
-要完全移除，先關掉「登入時打開」，再刪掉 App 和上面那個資料夾。
-
-## 快速鍵
+## 使用
 
 | | Mac | Windows |
 |---|---|---|
@@ -64,37 +31,50 @@
 | 這一行變成待辦 | ⇧⌘L | Ctrl+Shift+L |
 | 打勾 | 點圓圈，或 ⇧⌘U | 點圓圈，或 Ctrl+Shift+U |
 | 收起來／打開 | 點貓頭，或 ⌘W | 點貓頭，或 Ctrl+W |
-| 寫完了 | Esc | Esc |
+| 寫完，回到原本的 App | Esc | Esc |
 
-前兩組可以在設定裡換。其他的都在便簽右上角的「…」裡。
+前兩組在哪個 App 裡都能按，也可以在設定裡換。新便簽會出現在滑鼠旁邊，馬上可以打字。
 
-## 安裝
+**待辦。** 按 Return 會接著下一件。做完的會變淡、畫掉，右上角寫著還有幾件。
 
-**Mac。** 到 [Releases](../../releases/latest) 下載 `Stickitty-mac.zip`，解壓縮後把 Stickitty 拖到「應用程式」。App 沒有經過 Apple 公證，第一次打開會被擋下來，到「系統設定 › 隱私權與安全性」按「強制打開」就好。[Apple 的說明在這裡。](https://support.apple.com/zh-tw/102445)
+**收起來。** 點貓頭，便簽會收成一顆頭，再點一次就打開。收著的時候把滑鼠移上去，會看到標題和還有幾件。
 
-**Windows。** 下載 `Stickitty.exe`，放在喜歡的地方，直接打開，不用安裝。檔案沒有買簽章，Windows 可能會跳出警告，按「其他資訊」，再按「仍要執行」。需要 Windows 10（1903 以後）或 Windows 11。
+**貓和紙。** 貓有六種：白貓、橘貓、三花、灰貓、黑貓、暹羅。每張新便簽會換一種，也可以在設定裡固定用一種。紙可以選白底或貓的毛色，也可以加虛線。大小直接拉邊緣。
 
-想要重開機後貓自己回來，到設定裡打開「登入時打開」。
+![六張便簽，六種貓](docs/images/zh-TW/cats.png)
 
-## 先說清楚
+**透明度。** 點右上角的「…」，裡面有一排貓腳印，腳印越多越清楚。要不要一直浮在最上面也在這裡調。
 
-- **Windows 版還在測試。** 待辦、打字、存檔都通過和 Mac 版一樣的測試，但那是在 Mac 上的 Windows 環境裡跑的，還沒在真的 Windows 電腦上試過，中文和日文輸入法也還沒試。遇到問題請[告訴我](../../issues)。
-- 只放文字和待辦。沒有圖片、提醒、同步，也沒有手機版。
+![同一張便簽放在文件上，由左到右越來越淡](docs/images/zh-TW/paws.png)
 
-## 名字
+**刪掉的便簽。** 會在「最近刪除的」留 30 天，點一下就拿回來。
 
-**Stickitty** 是 *sticky*（黏黏的）加 *kitty*（小貓）。反正貓本來就愛坐在你正在忙的東西上，不如順便幫你拿著便簽。
+介面有正體中文、簡體中文、英文和日文，預設跟著系統。
 
-家裡還有另一隻貓：[Caterpret](https://github.com/nanallente57-rgb/Caterpret)，會讀公式、翻譯螢幕上的字，還會幫電影配字幕。
+## 隱私
 
-## 自己編譯
+Stickitty 不連網路，也不寫使用紀錄。Mac 版在沙盒裡執行，沒有網路權限。
+
+打字的時候會自動存檔，一張便簽存成一個小文字檔，和設定放在同一個資料夾：Mac 在 `~/Library/Containers/app.stickitty.Stickitty`，Windows 在 `%APPDATA%\Stickitty`。兩邊的[檔案格式](shared/note-format.md)一樣，搬過去就能看。
+
+刪掉的便簽滿 30 天會真的刪除，App 一直開著也一樣。想馬上清掉，按「清空…」。你自己做的備份（例如時光機）裡會有另外一份。
+
+不想用了，先關掉「登入時打開」，再把 App 和上面那個資料夾刪掉。
+
+## 還沒測完的
+
+Windows 版在 GitHub 的 Windows 電腦（Windows Server 2022 和 2025）上測過：待辦、打字、存檔、收起來和重開都正常。一般的 Windows 10 和 11 電腦、中文和日文輸入法、選單的毛玻璃，我還沒有好好測過。碰到問題請開 [issue](../../issues)。
+
+## 編譯
 
 ```bash
-zsh mac/build.sh --install
+zsh mac/build.sh
 ```
 
-只要 Xcode Command Line Tools，不用裝 Xcode。Windows 版怎麼編、怎麼測試、這一頁的圖怎麼做，寫在 [docs/building.md](docs/building.md)（英文）。
+需要 Xcode Command Line Tools。Windows 版的編譯、測試和檔案說明在 [docs/building.md](docs/building.md)（英文）。
 
 ## 授權
 
 [MIT](LICENSE)
+
+我還做了 [Caterpret](https://github.com/nanallente57-rgb/Caterpret)，它會讀公式，也會翻譯螢幕上的文字。

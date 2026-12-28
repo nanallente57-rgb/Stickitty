@@ -2,7 +2,7 @@
 # 會真的動到滑鼠鍵盤，也會清掉這台電腦的 Stickitty 便簽，所以只給 GitHub 的測試電腦用
 param([Parameter(Mandatory)][string]$Out)
 if (-not $env:GITHUB_ACTIONS) { throw '只在 GitHub 的測試電腦上跑' }
-$ErrorActionPreference = 'Stop'; $W = "$PSScriptRoot\..\windows"; New-Item $Out -ItemType Directory -Force | Out-Null; $Out = (Resolve-Path $Out).Path; $log = "$Out\結果.txt"; $script:bad = 0
+$ErrorActionPreference = 'Stop'; $src = "$PSScriptRoot\..\windows"; New-Item $Out -ItemType Directory -Force | Out-Null; $Out = (Resolve-Path $Out).Path; $log = "$Out\結果.txt"; $script:bad = 0
 function Say($s) { Write-Host $s; Add-Content $log $s -Encoding utf8 }
 function Ok($s, $b, $more = '') { if (-not $b) { $script:bad++ }; Say ($(if ($b) { '✓ ' } else { '✗ ' }) + $s + $(if ($b) { '' } else { "　$more" })) }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -20,19 +20,20 @@ public static class U {
 function Shot($name) { try { $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save("$Out\$name.png"); $g.Dispose(); $i.Dispose() } catch { Say "（拍不到畫面 $name：$_）" } }
 function Go($step, $at) {
     New-Item $at -ItemType Directory -Force | Out-Null; Remove-Item "$at\out.txt" -ErrorAction Ignore; $env:STEP = $step; $env:STICKITTY_OUT = $at; $env:STICKITTY_HOME = "$at\資料"
-    $p = Start-Process "$W\build\StickittyTest.exe" -PassThru; if (-not $p.WaitForExit(150000)) { Shot "卡住-$step"; $p.Kill(); Ok "$step 有跑完" $false '兩分半還沒結束' }
+    $p = Start-Process "$src\build\StickittyTest.exe" -PassThru; if (-not $p.WaitForExit(150000)) { Shot "卡住-$step"; $p.Kill(); Ok "$step 有跑完" $false '兩分半還沒結束' }
     $t = if (Test-Path "$at\out.txt") { Get-Content "$at\out.txt" -Encoding utf8 } else { @() }; $t | ForEach-Object { Say "   $_" }; Ok "測試 $step" (($t -match '通過').Count -gt 0 -and -not ($t -match '✗')) '上面有沒過的，或沒有結果'
 }
 $o = Get-CimInstance Win32_OperatingSystem; Say "$($o.Caption) $($o.Version)，.NET Framework $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Version)，$((Get-Culture).Name)"
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Say "解析度維持原樣" }
 
-& "$W\build.ps1" *>&1 | Tee-Object "$Out\編譯.txt"; & "$W\build.ps1" -SelfTest *>&1 | Tee-Object "$Out\編譯.txt" -Append; & "$W\build.ps1" -Rules *>&1 | Tee-Object "$Out\編譯.txt" -Append; Copy-Item "$W\build\Stickitty.exe" $Out; Ok '編譯' $true
-[Console]::OutputEncoding = [Text.Encoding]::UTF8; $r = & "$W\build\rules.exe" "$PSScriptRoot\..\shared\cases.json"; Say "   $($r | Select-Object -Last 1)"; Ok '待辦規則' (-not ($r -match '✗') -and $r -match '通過')
+& "$src\build.ps1" *>&1 | Tee-Object "$Out\編譯.txt"; & "$src\build.ps1" -SelfTest *>&1 | Tee-Object "$Out\編譯.txt" -Append; & "$src\build.ps1" -Rules *>&1 | Tee-Object "$Out\編譯.txt" -Append; Copy-Item "$src\build\Stickitty.exe" $Out; Ok '編譯' $true
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; $r = & "$src\build\rules.exe" "$PSScriptRoot\..\shared\cases.json"; Say "   $($r | Select-Object -Last 1)"; Ok '待辦規則' (-not ($r -match '✗') -and $r -match '通過')
 $t = "$env:TEMP\st"; Go '1' "$t\a"; Go '2' "$t\a"; Go 'brokenEarly' "$t\e"; Go 'brokenLate' "$t\l"; Go 'show' "$t\s"; New-Item "$Out\樣子" -ItemType Directory -Force | Out-Null; Copy-Item "$t\s\*.png" "$Out\樣子" -ErrorAction Ignore
 
 # 正式版，像使用者那樣用
 $notes = "$env:APPDATA\Stickitty\Notes"; function Texts { Start-Sleep -Milliseconds 900; @(Get-ChildItem $notes -Filter *.json -ErrorAction Ignore | ForEach-Object { (Get-Content $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json).text }) }
-$p = Start-Process "$W\build\Stickitty.exe" -PassThru; Start-Sleep 7; Shot '1-第一次打開'; $w = [U]::Windows($p.Id); $w | ForEach-Object { Say "   視窗 $_" }
+$app = "$env:TEMP\下載 測試\Stickitty.exe"; New-Item (Split-Path $app) -ItemType Directory -Force | Out-Null; Copy-Item "$src\build\Stickitty.exe" $app   # 路徑有中文和空格
+$p = Start-Process $app -PassThru; Start-Sleep 7; Shot '1-第一次打開'; $w = [U]::Windows($p.Id); $w | ForEach-Object { Say "   視窗 $_" }
 Ok '第一次打開，便簽有出來' (-not $p.HasExited -and $w.Count -ge 1 -and (Texts).Count -eq 1) "結束了：$($p.HasExited)"
 if (-not $p.HasExited) {
     $q = $w[0].Split(','); $x = [int]$q[0]; $y = [int]$q[1]; $wd = [int]$q[2]; $h = [int]$q[3]
@@ -40,8 +41,8 @@ if (-not $p.HasExited) {
     [Windows.Forms.SendKeys]::SendWait('^%n'); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('second{ENTER}line'); Shot '3-快速鍵新增'; Ok 'Ctrl+Alt+N 新增一張，直接可以打字' ((Texts).Count -eq 2 -and [bool]((Texts) -match "second\nline")) ((Texts) -join ' | ')
     [U]::Click($x + $wd / 2, $y + $h - 45, $true); Start-Sleep 1; Shot '4-右鍵選單'; $n = [U]::Windows($p.Id).Count; Ok '右鍵選單有出來' ($n -ge 3) "$n 個視窗"; [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
     [U]::Click($x + 18 + 22, $y + 18 + 24, $false); Start-Sleep 1; Shot '5-點貓頭收起來'; $s = @(Get-ChildItem $notes -Filter *.json | ForEach-Object { (Get-Content $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json).folded }); Ok '點貓頭收起來' ($s -contains $true)
-    Start-Process "$W\build\Stickitty.exe"; Start-Sleep 3; Ok '再打開一次不會變兩個' (@(Get-Process Stickitty -ErrorAction Ignore).Count -eq 1)
-    $before = (Texts) -join '|'; Stop-Process $p -Force; Start-Sleep 1; $p = Start-Process "$W\build\Stickitty.exe" -PassThru; Start-Sleep 5; Shot '6-重開'; Ok '關掉重開，兩張都在、內容一樣' (-not $p.HasExited -and [U]::Windows($p.Id).Count -ge 2 -and ((Texts) -join '|') -eq $before); if (-not $p.HasExited) { Stop-Process $p -Force }
+    Start-Process $app; Start-Sleep 3; Ok '再打開一次不會變兩個' (@(Get-Process Stickitty -ErrorAction Ignore).Count -eq 1)
+    $before = (Texts) -join '|'; Stop-Process $p -Force; Start-Sleep 1; $p = Start-Process $app -PassThru; Start-Sleep 5; Shot '6-重開'; Ok '關掉重開，兩張都在、內容一樣' (-not $p.HasExited -and [U]::Windows($p.Id).Count -ge 2 -and ((Texts) -join '|') -eq $before); if (-not $p.HasExited) { Stop-Process $p -Force }
 }
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction Ignore | Where-Object { $_.Message -match 'Stickitty' } | Select-Object -First 5 | ForEach-Object { Ok 'Windows 沒有記到錯誤' $false $_.Message }
 Say "$(if ($script:bad) { "有 $($script:bad) 項沒過" } else { '全部通過' })"; exit [int]($script:bad -gt 0)

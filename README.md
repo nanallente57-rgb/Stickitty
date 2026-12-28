@@ -1,100 +1,80 @@
-<p align="center"><img src="docs/images/icon.png" width="128" alt="Stickitty icon"></p>
+<img src="docs/images/icon.png" width="96" alt="">
 
-<h1 align="center">Stickitty</h1>
+# Stickitty
 
-<p align="center"><b>Sticky notes with a cat on top.</b><br>
-Tick something off, and it winks at you.<br>Click its head, and the note folds away until only the cat is left, waiting on your screen.</p>
+English | [Traditional Chinese](README.zh-TW.md) | [Simplified Chinese](README.zh-CN.md) | [Japanese](README.ja.md)
 
-<p align="center">
-  <a href="../../releases/latest"><b>Download for Mac or Windows</b></a> · Free<br>
-  <sub>Mac: macOS 26 or later, Apple silicon, 1 MB · Windows: 10 or 11, one small file, beta</sub>
-</p>
+Sticky notes for the Mac and Windows desktop. Each note has a cat in the top left corner, and it winks when you check off a to-do.
 
-<p align="center">English · <a href="README.zh-TW.md">Traditional Chinese</a> · <a href="README.zh-CN.md">Simplified Chinese</a> · <a href="README.ja.md">Japanese</a></p>
+![An orange cat note: three to-dos are typed, two are checked, the note collapses to the cat's head and opens again, and then the other five cats appear](docs/images/en/demo.gif)
 
-<p align="center"><img src="docs/images/en/demo.gif" width="820" alt="A note with an orange cat on it. Three to-dos are typed, two are ticked off and the cat winks each time. A click on its head folds the note into a small cat head, which says there is 1 left. Another click opens it again, and then five other cats take turns"></p>
+The notes are real screen captures. The desktop and the pointer behind them are drawn.
 
-<p align="center"><sub>The notes are the app itself. The desk and the pointer around them are drawn.</sub></p>
+The Mac version requires macOS 26 or later and Apple silicon, and is a 0.6 MB download. The Windows version requires Windows 10 (1903 or later) or 11, and is a single 0.2 MB file. Both are free.
 
-## Six cats, looking for something to do
+It holds text and to-dos. There are no pictures, reminders or sync, and there is no phone version.
 
-White, orange tabby, calico, gray, black and Siamese. Each new note brings a different one, with its own paper and its own collar. If you have a favorite, pick it in the settings and it will come every time.
+## Install
 
-![Six notes, each with a different cat: an excuse, groceries, emails, something for next week, a bedtime and a shopping list for the cat](docs/images/en/cats.png)
+**Mac.** Download `Stickitty-mac.zip` from the [latest release](../../releases/latest), unzip it and move Stickitty to Applications. This is a hobby project and I don't pay Apple to notarize it, so macOS will block it the first time. Go to System Settings › Privacy & Security and click Open Anyway ([Apple's instructions](https://support.apple.com/102445)).
 
-- **It is happy for you.** Every time you finish something, the cat winks. It is a very small celebration, and you will start writing down things you have already done just to see it.
-- **It keeps your place.** Click its head and the note is gone, but the cat stays exactly where it was. Point at it, and it tells you what is on the note and how much is left.
-- **It comes when you call.** Press **⌃⌥N** in any app and a new cat turns up next to the pointer, ready to be written on. **Esc**, and you are back where you were.
-- **It knows how to hide.** **⌃⌥H** puts all of them out of sight before you share your screen, and brings them back afterward.
+**Windows.** Download `Stickitty.exe` from the [latest release](../../releases/latest), put it anywhere and open it. There is nothing to install. The file isn't signed, so Windows may show a warning. Click More info, then Run anyway.
 
-## Paw prints, not a slider
+To have your notes come back after a restart, turn on Open at login in Settings.
 
-You can make a note see-through, to read what is behind it. You do it by walking: more paws, easier to see. Fewer paws, and the cat fades into the background. The prints are the color of the cat's collar, and so are the ticks.
-
-![The same note three times over a document: clear with all 15 paw prints, half see-through with 8, and faint with 2](docs/images/en/paws.png)
-
-## Underneath the cat, a good sticky note
-
-- **To-dos without fuss.** Press **⇧⌘L** and the line gets a circle. Return starts the next one. Finished ones fade and are crossed out.
-- **It saves as you type.** Quit, restart, come back tomorrow: your notes are where you left them, folded or open.
-- **Nothing is lost by accident.** Deleted notes wait in Recently Deleted for 30 days. One click brings one back.
-- **Dress it up.** White paper or the color of the fur, plain or lined, any size, always on top or not.
-- **Four languages.** English, Traditional Chinese, Simplified Chinese and Japanese. It follows your system, and you can change it in the settings.
-
-## Light on its paws
-
-- **Tiny.** About 1 MB on a Mac, and a single file of 0.2 MB on Windows. While you are not using it, it does nothing at all.
-- **It keeps to itself.** No account, no ads, no internet. On the Mac it does not even have permission to go online.
-- **Your notes are yours.** They are small text files on your own computer, one for each note, [in a simple format](shared/note-format.md). Mac and Windows use the same one, so you can carry them across.
-
-## What it keeps, and for how long
-
-Your notes and settings are in one place: `~/Library/Containers/app.stickitty.Stickitty` on a Mac, `%APPDATA%\Stickitty` on Windows. There are no logs and no second copies.
-
-A note stays until you delete it. After that it waits in Recently Deleted for 30 days and is then erased for good, even if you never close the app. If you want it gone now, empty Recently Deleted. Backups you make yourself, with Time Machine for example, keep their own copies.
-
-To remove Stickitty completely, turn off **Open at login**, then delete the app and that folder.
-
-## Shortcuts
+## Usage
 
 | | Mac | Windows |
 |---|---|---|
 | New note | ⌃⌥N | Ctrl+Alt+N |
-| Hide or show all | ⌃⌥H | Ctrl+Alt+H |
+| Hide or show all notes | ⌃⌥H | Ctrl+Alt+H |
 | Turn the line into a to-do | ⇧⌘L | Ctrl+Shift+L |
-| Tick it off | click the circle, or ⇧⌘U | click the circle, or Ctrl+Shift+U |
-| Fold and open | click the cat, or ⌘W | click the cat, or Ctrl+W |
-| Done writing | Esc | Esc |
+| Check it off | Click the circle, or ⇧⌘U | Click the circle, or Ctrl+Shift+U |
+| Collapse or open a note | Click the cat's head, or ⌘W | Click the cat's head, or Ctrl+W |
+| Finish and go back to the app you were in | Esc | Esc |
 
-You can change the first two in the settings. Everything else is under the **•••** on each note.
+The first two work in any app, and you can change them in Settings. A new note appears next to the pointer, ready for typing.
 
-## Install
+**To-dos.** Return starts the next one. Finished ones fade and get crossed out, and the top right corner shows how many are left.
 
-**Mac.** Download `Stickitty-mac.zip` from [Releases](../../releases/latest), unzip it, and drag Stickitty to Applications. macOS will stop it the first time, because the app is not notarized by Apple. Go to **System Settings › Privacy & Security** and click **Open Anyway**. [Apple explains this here.](https://support.apple.com/en-us/102445)
+**Collapsing.** Click the cat's head to collapse the note to just the head, and click it again to open it. While it's collapsed, hover to see the title and how many to-dos are left.
 
-**Windows.** Download `Stickitty.exe`, put it wherever you like, and open it. There is nothing to install. Windows may warn you, because the file is not signed: click **More info**, then **Run anyway**. You need Windows 10 version 1903 or later, or Windows 11.
+**Cats and paper.** There are six cats: white, orange, calico, gray, black and Siamese. Each new note gets a different one, or you can pick one in Settings to use every time. The paper can be white or the color of the cat's fur, with or without dashed lines. Drag an edge to resize a note.
 
-To have your cats back after a restart, turn on **Open at login** in the settings.
+![Six notes with six different cats](docs/images/en/cats.png)
 
-## Good to know
+**Opacity.** Click … at the top right for a row of paw prints. The more prints, the more solid the note. The option to keep a note on top of other windows is in the same menu.
 
-- **The Windows version is a beta.** Its rules, typing and saving pass the same tests as on the Mac, but they ran in a Windows environment on a Mac and not on a real PC. Typing Chinese and Japanese is still untested there. If something is off, please [open an issue](../../issues).
-- It holds text and to-dos. There are no pictures, no reminders, no sync and no phone version.
+![The same note over a document, fainter from left to right](docs/images/en/paws.png)
 
-## The name
+**Deleted notes.** They stay in Recently Deleted for 30 days. Click one to get it back.
 
-**Stickitty** is *sticky* plus *kitty*. Cats sit down on whatever you are working on anyway. These ones at least hold your notes.
+The interface is in English, Traditional Chinese, Simplified Chinese and Japanese, and follows your system language unless you change it.
 
-There is another cat in the family: [Caterpret](https://github.com/nanallente57-rgb/Caterpret) reads formulas, translates your screen and gives films subtitles.
+## Privacy
 
-## Build from source
+Stickitty doesn't connect to the internet or keep a usage log. The Mac version is sandboxed and has no network permission.
+
+Notes are saved as you type. Each one is a small text file, kept in the same folder as your settings: `~/Library/Containers/app.stickitty.Stickitty` on a Mac, `%APPDATA%\Stickitty` on Windows. Both versions use the same [file format](shared/note-format.md), so you can copy notes from one to the other.
+
+After 30 days, deleted notes are erased for good, even if you never close the app. Use Empty to erase them right away. Backups you make yourself, with Time Machine for example, keep their own copies.
+
+To uninstall, turn off Open at login, then delete the app and the folder above.
+
+## Not fully tested
+
+The Windows version was tested on GitHub's Windows machines (Windows Server 2022 and 2025), where to-dos, typing, saving, collapsing and reopening all work. I haven't properly tested it on ordinary Windows 10 and 11 PCs, with Chinese and Japanese input methods, or checked the blurred menus. Please open an [issue](../../issues) if something breaks.
+
+## Building
 
 ```bash
-zsh mac/build.sh --install
+zsh mac/build.sh
 ```
 
-You need the Xcode Command Line Tools, not Xcode. The Windows version, the tests and the pictures on this page are explained in [docs/building.md](docs/building.md).
+You need the Xcode Command Line Tools. Building the Windows version, the tests and a list of the source files are in [docs/building.md](docs/building.md).
 
 ## License
 
 [MIT](LICENSE)
+
+I also made [Caterpret](https://github.com/nanallente57-rgb/Caterpret), which reads formulas and translates what's on your screen.

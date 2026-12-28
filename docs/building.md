@@ -12,11 +12,15 @@ The app ends up in `mac/build.noindex`. Add `--install` to put it in `/Applicati
 
 ## Windows
 
-```bash
-zsh windows/build.sh
+On Windows, in PowerShell, with Visual Studio or its Build Tools and the .NET Framework 4.8 targeting pack:
+
+```powershell
+./windows/build.ps1
 ```
 
-This runs on a Mac, with the C# compiler that comes with CrossOver, and writes `windows/build/Stickitty.exe`. The first run creates a CrossOver bottle called `stickitty-test` (about 300 MB). You can delete it at any time; the next build makes a new one.
+This writes `windows/build/Stickitty.exe`. The file people download is made this way, on GitHub's Windows machines, by `.github/workflows/windows.yml`. The same run tests it.
+
+While working on a Mac, `zsh windows/build.sh` makes a quick build with the C# compiler that comes with CrossOver. Use it only for testing: the .NET files in CrossOver are arranged a little differently, so a program built with them may not start on a real PC. The first run creates a CrossOver bottle called `stickitty-test` (about 300 MB). You can delete it at any time; the next build makes a new one.
 
 ## Cats and words
 
@@ -27,9 +31,8 @@ This runs on a Mac, with the C# compiler that comes with CrossOver, and writes `
 
 - `zsh tests/run.sh`: the Mac app. It needs the keyboard, so it waits until you have not typed for 8 seconds, and starts over if you do.
 - `zsh tests/run.sh ime`: typing with the real Pinyin input method, which is switched on for a few seconds.
-- `zsh tests/windows.sh`: the Windows app, in the CrossOver bottle, without showing anything. Add `show` to save pictures of every language to `windows/build/看`.
-
-The bottle cannot show the blurred menus or crossed-out text, and has no Chinese or Japanese input method. Those need a real PC.
+- `zsh tests/windows.sh`: the Windows app, in the CrossOver bottle, without showing anything. Add `show` to save pictures of every language to `windows/build/看`. The bottle cannot show the blurred menus or crossed-out text, and has no Chinese or Japanese input method.
+- `tests/windows.ps1`: the Windows app on real Windows. It uses the mouse and the keyboard and clears the notes, so it only runs on GitHub's machines.
 
 ## The pictures in the README
 
