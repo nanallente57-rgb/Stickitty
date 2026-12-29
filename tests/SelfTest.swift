@@ -95,7 +95,7 @@ import Carbon.HIToolbox
         Prefs.d.set(false, forKey: "panel"); App.shared.face(); a.makeKey(); await wait(0.05)
         // 換貓、換紙、透明度、浮不浮
         a.wear(.siamese); a.paper(.fur); a.paper(lines: true); a.fade(0.6); a.toggleTop(); ok("不浮在上面", a.level == .normal)
-        await looks(); await lines(); await pictures()
+        await looks(); await lines(); await flicks(); await pictures()
         // 好幾張
         let b = Sheet.fresh(), c = Sheet.fresh(); ok("新的一張不會蓋在一起", b.frame.origin != c.frame.origin); ok("新的跟著上次的紙、換一隻貓", b.note.look == .fur && b.note.lines && b.note.cat != c.note.cat); b.view.page.insertText("第二張\n第二行", replacementRange: NSRange(location: NSNotFound, length: 0)); b.fold()
         c.discard(); ok("空白的直接丟", Store.bin.isEmpty && Store.shown.count == 2); let d = Sheet.fresh(); d.view.page.insertText("要丟掉的", replacementRange: NSRange(location: NSNotFound, length: 0)); let dn = d.note; d.discard(); ok("有字的進最近刪除", Store.bin.count == 1 && Toast.window != nil); await wait(0.3); Sheet.rescue(dn); Toast.hide(); ok("救回來", Store.bin.isEmpty && Sheet.of(dn) != nil && Sheet.of(dn)!.view.page.string == "要丟掉的"); Sheet.of(dn)!.discard(); Toast.hide()
@@ -173,6 +173,40 @@ import Carbon.HIToolbox
         Prefs.d.set(c.enumerated().map { "\($1.note.id) \([0, 1, 1, 2][$0]) \([0, 0, 1, 1][$0])" }, forKey: "lineShape"); Line.tidy(); await wait(0.7); let now = say(c[0].line); ok("照上次的樣子，多的接在後面", mine == "0@0,0 1@1,0 2@1,1 3@2,1" && c.enumerated().allSatisfy { c[0].line!.cell($1) == .init(c: [0, 1, 1, 2][$0], r: [0, 0, 1, 1][$0]) } && Line.all.count == 1 && c[0].line!.cats.count == many, mine + "｜" + now); Line.tidy(); await wait(0.6)
         for i in 0..<45 { let n = Note(); n.text = "多 \(i)"; Store.add(n); c.append(Sheet.show(n, front: false)) }; Prefs.d.set("column", forKey: "lineAs"); Line.tidy(); await wait(0.8); ok("太多隻就排成好幾列，都在螢幕裡", Line.all.count == 1 && !Line.all[0].straight(.column) && Set(Sheet.all.map { "\($0.spot)" }).count == Sheet.all.count && Sheet.all.allSatisfy { v.contains(CGRect(origin: $0.spot, size: Shape.headSize)) }, shape())
         for s in c { s.discard(); Store.erase(s.note) }; Toast.hide(); for q in Line.all { for s in q.cats { q.drop(s) } }; await wait(0.5); for (s, p) in had { s.put(p); s.keep() }; ok("都拿掉就沒有了", Line.all.isEmpty); for k in ["lineAt", "lineShape", "lineAs"] { Prefs.d.removeObject(forKey: k) }
+    }
+
+    // MARK: 往螢幕邊甩
+    static func flicks() async {
+        let v = Sheet.room(.zero), o = CGPoint(x: (v.midX - 200).rounded(), y: (v.midY - 60).rounded()), dx = Rules.across, dy = Rules.down, w = Shape.headSize.width, h = Shape.headSize.height
+        var c: [Sheet] = []; for i in 0..<4 { let n = Note(); n.cat = Cat.allCases[i]; n.text = "甩 \(i)"; n.folded = true; n.x = o.x + CGFloat(i) * 120; n.y = o.y; n.made = Date().addingTimeInterval(Double(i)); Store.add(n); c.append(Sheet.show(n)) }; await wait(0.1)
+        func at(_ s: Sheet, _ x: Double, _ y: Double) -> Bool { abs(s.spot.x - x) < 0.6 && abs(s.spot.y - y) < 0.6 }
+        /// 用這個速度拖一小段就放開；pause：放開前停一下。回傳滑的時候有沒有跑出螢幕
+        func flick(_ s: Sheet, _ x: Double, _ y: Double, alone: Bool = false, pause: Double = 0) async -> Bool {
+            let k = Carry(s, alone: alone), t = Glide.now; while Glide.now - t < 0.07 { let e = Glide.now - t; k.to(CGPoint(x: x * e, y: y * e)); await wait(0.006) }; if pause > 0 { await wait(pause) }; k.done()
+            var inside = true; for _ in 0..<60 { await wait(0.02); if !c.allSatisfy({ v.insetBy(dx: -1, dy: -1).contains(CGRect(origin: $0.spot, size: Shape.headSize)) }) { inside = false } }; return inside
+        }
+        _ = await flick(c[0], 500, 0); ok("慢慢拖就停在放開的地方", c[0].spot.x < o.x + 60, "\(c[0].spot)"); c[0].put(o); c[0].keep(); _ = await flick(c[0], 2500, 0, pause: 0.12); ok("拖得快但停一下才放，也不會滑走", c[0].spot.x < o.x + 260, "\(c[0].spot)"); for s in c where s.line != nil { s.leaveLine() }; await wait(0.5); for (i, s) in c.enumerated() { Glide.stop(s); s.put(CGPoint(x: o.x + CGFloat(i) * 120, y: o.y)); s.keep() }
+        var fine = await flick(c[3], 2600, 0); let right = v.maxX - 4 - w; ok("往右甩，滑到右邊", at(c[3], right, o.y) && c[3].note.x == c[3].spot.x, "\(c[3].spot) 要 \(right)"); ok("滑的時候沒有衝出螢幕", fine)
+        let k = Carry(c[1], alone: false); k.to(CGPoint(x: -120 + dx + 4, y: 3)); k.done(); await wait(0.5); ok("先排好兩隻", c[0].line != nil && c[0].line === c[1].line)
+        fine = await flick(c[0], -2400, 0); ok("一排甩到左邊，變成貼邊的一列", at(c[1], v.minX + 4, o.y - dy / 2) && at(c[0], v.minX + 4, o.y + dy / 2) && c[0].line === c[1].line && c[0].line!.straight(.column) && fine, "\(c[0].spot) \(c[1].spot)")
+        fine = await flick(c[2], 2600, 60); ok("甩過去那裡有別隻，就靠在一起", c[2].line != nil && c[2].line === c[3].line && abs(c[2].spot.x - c[3].spot.x) < 0.6 && abs(abs(c[2].spot.y - c[3].spot.y) - dy) < 0.6 && fine, "\(c[2].spot) \(c[3].spot)")
+        _ = await flick(c[1], 100, -2400, alone: true); ok("按 Shift 甩，只有那一隻走", c[1].line == nil && abs(c[1].spot.y - v.minY - 4) < 0.6 && c[0].line == nil && at(c[0], v.minX + 4, o.y - dy / 2), "\(c[1].spot) \(c[0].spot)"); _ = await flick(c[1], 0, 2400); ok("往下甩，停在 Dock 上面", abs(c[1].spot.y - (v.maxY - 4 - h)) < 0.6, "\(c[1].spot)")
+        fine = await flick(c[2], 0, 2400); ok("一列甩到下面，變成貼邊的一排", c[2].line === c[3].line && c[2].line?.straight(.row) == true && abs(c[2].spot.y - (v.maxY - 4 - h)) < 0.6 && c[2].spot.y == c[3].spot.y && fine, "\(c[2].spot) \(c[3].spot)")
+        // 擠的過程：一隻隻來，前面的被往兩邊推，不疊在一起，也不跑出去
+        for s in c where s.line != nil { s.leaveLine() }; await wait(0.5); let l = c.map { ObjectIdentifier($0) }; for (i, s) in c.enumerated() { Glide.stop(s); s.put(CGPoint(x: o.x - 200 + dx * CGFloat(i), y: o.y - 60 + (i > 0 ? 200 : 0))); s.keep() }; for i in 1..<4 { let k = Carry(c[i], alone: false); k.to(CGPoint(x: 0, y: -198)); k.done() }; await wait(0.7); let q = c[0].line, y0 = o.y - 60
+        ok("先排好四隻", q?.cats.count == 4 && q?.straight(.row) == true && l.count == 4); do {
+            let k = Carry(c[1], alone: false), t = Glide.now; while Glide.now - t < 0.07 { k.to(CGPoint(x: 2400 * (Glide.now - t), y: 0)); await wait(0.006) }; k.done(); var near = 9.0, inside = true, turn: [Int] = [], half = false
+            for _ in 0..<150 { await wait(0.008); for i in 0..<4 { if !turn.contains(i), abs(c[i].spot.x - right) < 2 { turn.append(i) }; for j in 0..<i { near = min(near, hypot((c[i].spot.x - c[j].spot.x) / dx, (c[i].spot.y - c[j].spot.y) / dy)) }; if !v.contains(CGRect(origin: c[i].spot, size: Shape.headSize)) { inside = false } }; if turn.count == 2, c[3].spot.y > y0 + 10, c[2].spot.y < y0 - 10, abs(c[0].spot.y - y0) < 2, c[0].spot.x < right - 40 { half = true } }
+            ok("最前面的先到，後面一隻隻來", turn == [3, 2, 1, 0], "\(turn)"); ok("擠到一半：前面兩隻被推到上下兩邊，後面的還在排隊", half); ok("過程中不疊在一起、不跑出螢幕", near > 0.75 && inside, "\(near) \(inside)"); ok("最後是一列，正中間還是原本那一排的高度", [2, 1, 0, 3].enumerated().allSatisfy { at(c[$1], right, y0 + dy * (CGFloat($0) - 1.5)) }, "\(c.map(\.spot))")
+        }
+        // 一直往同一邊甩，滿了就折成兩列
+        do {
+            var many: [Sheet] = []; for i in 0..<Int((v.height - 8) / dy) { let n = Note(); n.text = "滿 \(i)"; n.folded = true; n.x = o.x; n.y = o.y; Store.add(n); let s = Sheet.show(n, front: false); many.append(s); let k = Carry(s, alone: false), t = Glide.now; while Glide.now - t < 0.03 { k.to(CGPoint(x: 2600 * (Glide.now - t), y: 0)); await wait(0.006) }; k.done() }; await wait(1.6); let all = c + many
+            ok("滿了就折成兩列，都貼著右邊、都在螢幕裡", c[0].line?.cats.count == all.count && Set(all.map { Int($0.spot.x.rounded()) }) == [Int(right.rounded()), Int((right - dx).rounded())] && Set(all.map { "\($0.spot)" }).count == all.count && all.allSatisfy { v.contains(CGRect(origin: $0.spot, size: Shape.headSize)) }, "\(Line.all.map(\.cats.count)) \(Set(all.map(\.spot.x)))"); for s in many { s.line?.drop(s); s.discard(); Store.erase(s.note) }; Toast.hide()
+            for s in c where s.line != nil { s.leaveLine() }; await wait(0.6)
+        }
+        Prefs.d.set(false, forKey: "lineUp"); c[0].put(o); c[0].keep(); _ = await flick(c[0], 2600, 0); ok("設定關掉就不會滑走", c[0].spot.x < o.x + 260); Prefs.d.removeObject(forKey: "lineUp")
+        for s in c { s.discard(); Store.erase(s.note) }; Toast.hide(); for k in ["lineAt", "lineShape"] { Prefs.d.removeObject(forKey: k) }
     }
 
     // MARK: 點哪一行就寫哪一行、圖片

@@ -191,6 +191,48 @@ static class Rules {
         var l = ids.Select(x => o[x]).ToList(); if (Clear(l) && Whole(l)) return l; var some = old.Take(ids.Count).Select(x => x.Value).ToList(); if (some.Count == ids.Count && Whole(some) && Clear(some)) return some;
         return Rows(ids.Count, cells.Select(c => c.R).Distinct().Count() > cells.Select(c => c.C).Distinct().Count() ? "column" : "row");
     }
+    /// 甩出去：放開時夠快（每秒 1200 點以上），就順著甩的方向滑到螢幕邊，貼著邊排好：甩左右是一列，甩上下是一排，放不下就往裡面多排一列。
+    /// x、y、w、h：那群的框，n：幾隻，hw、hh：一隻多大，vx、vy：放開時的速度，後面四個：螢幕能用的範圍；lo、hi：沿著邊能放的範圍。太慢回 null
+    public static Group Toss(double x, double y, double w, double h, int n, double hw, double hh, double vx, double vy, double rx, double ry, double rw, double rh, out string way, out double lo, out double hi) {
+        way = null; lo = hi = 0; if (Math.Sqrt(vx * vx + vy * vy) < 1200) return null; bool side = Math.Abs(vx) >= Math.Abs(vy), fore = (side ? vx : vy) > 0; int most = Math.Max(2, (int)(side ? (rh - 8) / Down : (rw - 8) / Across));
+        double edge = side ? (fore ? rx + rw - 4 - hw : rx + 4) : (fore ? ry + rh - 4 - hh : ry + 4), t = Math.Max(0, side ? (edge - (fore ? x + w - hw : x)) / vx : (edge - (fore ? y + h - hh : y)) / vy);
+        double len = (Math.Min(n, most) - 1) * (side ? Down : Across) + (side ? hh : hw); lo = (side ? ry : rx) + 4; hi = Math.Max(lo, (side ? ry + rh : rx + rw) - 4 - len); way = side ? "column" : "row";
+        double at = Math.Min(hi, Math.Max(lo, Math.Floor((side ? y + h / 2 + vy * t : x + w / 2 + vx * t) - len / 2 + .5))); return new Group { X = side ? edge : at, Y = side ? at : edge, Cells = Rows(n, way, most, fore) };
+    }
+    /// 滑到邊上時那裡已經有別隻：沿著邊往兩頭找最近的地方，靠得上去就靠，沒靠上也不會疊在一起。整條邊都沒空位，就接在那群的尾巴。way：邊是橫的還是直的；lo、hi：沿著邊能放的範圍
+    public static Group Land(Group g, IList<Group> near, string way, double lo, double hi, out Spot spot) {
+        Func<Group, Group, bool> over = (q, t) => t.Cells.Any(a => q.Cells.Any(b => Math.Abs(q.X - t.X + (b.C - a.C) * Across) < Across - 2 && Math.Abs(q.Y - t.Y + (b.R - a.R) * Down) < Down - 2));
+        for (int k = 0; k < 500; k++) foreach (int s in k == 0 ? new[] { 0 } : new[] { 1, -1 }) {
+            var q = new Group { X = g.X + (way == "row" ? s * k * 8 : 0), Y = g.Y + (way == "row" ? 0 : s * k * 8), Cells = g.Cells }; double at = way == "row" ? q.X : q.Y; if (k > 0 && (at < lo || at > hi)) continue;
+            spot = Snap(q, near); if (spot != null || !near.Any(t => over(q, t))) return q;
+        }
+        spot = null; int i = near.ToList().FindIndex(t => over(g, t)); if (i < 0) return g; var c = near[i].Cells;
+        spot = new Spot { Group = i, At = way == "row" ? new Cell(c.Max(z => z.C) + 1, c.Min(z => z.R)) : new Cell(c.Min(z => z.C), c.Max(z => z.R) + 1), Cells = c }; return g;
+    }
+}
+/// 甩過去怎麼擠成一列（一排）：整群先照原樣滑過去，最前面的撞到邊停住，後一隻頂上來從中間鑽進去，把前面的往兩邊推開，一隻接一隻。牠們圓圓的，碰到就滾開，不會疊在一起。
+/// a：現在的位置，照排好的順序；e：排好後第一隻的位置；v：放開時的速度
+class Press {
+    /// 擠好之後由上而下（由左而右）是原本的第幾隻。fore：往右、往下甩
+    public static List<int> Order(IList<Cell> l, string way, bool fore) {
+        Func<int, int> lane = i => way == "column" ? l[i].R : l[i].C, deep = i => (way == "column" ? l[i].C : l[i].R) * (fore ? -1 : 1); var ids = Enumerable.Range(0, l.Count).ToList(); var all = ids.Select(lane).Distinct().OrderBy(z => z).ToList(); var res = new List<int>();
+        for (int n = 0; n < all.Count; n++) { var o = new List<int>(); bool up = n * 2 < all.Count; foreach (int i in ids.Where(z => lane(z) == all[n]).OrderBy(deep)) { int k = o.Count; if (k % 2 == 0) o.Insert(k / 2, i); else { o.Insert(up ? k / 2 : k / 2 + 1, i); up = !up; } } res.AddRange(o); }   // 正中間有一隻的時候，輪流從牠上面、下面鑽
+        return res;
+    }
+    readonly bool side; readonly bool[] lead; readonly int[] lane; readonly double dir, gap, step, edge, top, land, end, far, u, pace, slide; readonly double[] m;
+    /// 每一隻什麼時候撞到邊、全部擠好要多久
+    public readonly double[] Hit; public readonly double Last;
+    public Press(IList<Point_> a, Point_ e, string way, double vx, double vy) {
+        side = way == "column"; dir = (side ? vx : vy) < 0 ? -1 : 1; gap = side ? Rules.Across : Rules.Down; step = side ? Rules.Down : Rules.Across; m = a.Select(p => (side ? p.X : p.Y) * dir).ToArray(); var n = a.Select(p => side ? p.Y : p.X).ToArray(); top = n.Min();
+        lane = n.Select(z => (int)Math.Floor((z - top) / step + .5)).ToArray(); lead = m.Select((z, i) => !m.Where((o, k) => lane[k] == lane[i] && o > z + 1).Any()).ToArray(); int lanes = lane.Max() + 1; edge = (side ? e.X : e.Y) * dir; end = side ? e.Y : e.X; far = Math.Max(0, edge - m.Max()); u = Math.Abs(side ? vx : vy); double late = Math.Max(0, edge - m.Min() - far);
+        pace = late == 0 ? 250 : Math.Max(450, late / .7); slide = Math.Min(.45, 2 * far / (u + pace)); Hit = m.Select(z => Math.Max(0, slide + (edge - z - far) / pace)).ToArray(); Last = slide + late / pace; land = Math.Min(end + step * Math.Max(0, a.Count - lanes), Math.Max(end, top + (side ? vy : vx) * (u > 0 ? far / u : 0)));
+    }
+    public Point_ At(double t, int i) {
+        double q = slide > 0 ? Math.Min(1, t / slide) : 1, go = t < slide ? far * q * q * (3 - 2 * q) + u * slide * q * (1 - q) * (1 - q) - pace * slide * q * q * (1 - q) : far + pace * (t - slide), all = 0, sum = 0, own = 0, push = 0; int more = 0; bool first = false; double before = 0;
+        for (int k = 0; k < m.Length; k++) { double x = Math.Min(1, (edge - Math.Min(edge, m[k] + go)) / gap), p = lead[k] ? 1 : Math.Sqrt(1 - x * x); if (lane[k] == lane[i]) { if (!first) { first = true; before = all; } own += p; } if (k == i) { sum = all; push = p; } all += p; if (!lead[k]) more++; }
+        // 整堆的上緣；自己那一排現在的正中間；擠進去之後的位置。還沒碰到邊的走正中間，一邊擠一邊過去
+        double mid = before + own / 2, at = top + (land - top) * (far > 0 ? Math.Min(1, go / far) : 1) + (more > 0 ? (end - land) * (all - (m.Length - more)) / more : 0) + step * (mid + (sum + push / 2 - mid) * push - .5), to = Math.Min(edge, m[i] + go) * dir; return side ? new Point_(to, at) : new Point_(at, to);
+    }
 }
 struct Size_ { public double W, H; public Size_(double w, double h) { W = w; H = h; } } struct Point_ { public double X, Y; public Point_(double x, double y) { X = x; Y = y; } }
 /// 第幾格：C 往右、R 往下

@@ -101,12 +101,7 @@ import AppKit
     @objc func asColumn() { line?.lay(.column) }
     func fade(_ a: Double) { note.alpha = min(1, max(0.3, a)); alphaValue = note.alpha; Store.later(note) }
     @objc func toggleTop() { note.top.toggle(); float(); orderFrontRegardless(); Store.save(note) }
-    @objc func copyAll() { guard !note.empty else { return }; view.page.copyAll(); view.copied() }
-    /// 從檔案挑圖；也可以直接貼上、拖進來
-    @objc func addPicture() {
-        let p = NSOpenPanel(); p.allowedContentTypes = [.image]; p.allowsMultipleSelection = true; p.level = .modalPanel; NSApp.activate()
-        if p.runModal() == .OK { view.page.add(p.urls.compactMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }) }; write()
-    }
+    func copyAll() { guard !note.empty else { return }; view.page.copyAll(); view.copied() }
     @objc func another() { Sheet.fresh() }
     /// 丟掉；有內容的先放進「最近刪除的」
     @objc func discard() {
@@ -227,7 +222,7 @@ import AppKit
             }
             if n.type == .leftMouseUp { break }
         }
-        if let carry { carry.done(); look() } else if moved { sheet.keep(); if note.folded, over { hover(true) } } else if s.isEmpty, onHead(p), e.clickCount == 1 { sheet.fold() }   // 點貓頭：收起來／打開
+        if let carry { if carry.done() { hover(false) } else { look() } } else if moved { sheet.keep(); if note.folded, over { hover(true) } } else if s.isEmpty, onHead(p), e.clickCount == 1 { sheet.fold() }   // 點貓頭：收起來／打開
     }
     override func menu(for e: NSEvent) -> NSMenu? { Options.menu(sheet) }
     private func options(at p: NSPoint) { Options.menu(sheet).popUp(positioning: nil, at: p, in: self); if note.folded { over = here; if !over { hover(false) } } else { hover(here) } }

@@ -59,7 +59,7 @@ static class Options {
     public static Flyout Menu(Sheet s) {
         var f = new Flyout(250, 10, true); var top = new StackPanel(); f.Add(top); Action fill = null;
         fill = () => { top.Children.Clear(); top.Children.Add(Cats(s.Note.CatId, c => { s.Wear(c); fill(); })); if (!s.Note.Folded) { top.Children.Add(Papers(s, fill)); if (Faces.Here.Count > 1) top.Children.Add(FaceRow(s.Note.Font, s.Note.Cat.Collar, x => { s.Type_(x); fill(); })); top.Children.Add(SizeRow(T("size"), s.Note.Size, s.Note.Cat, z => { s.Type_(z); fill(); })); } top.Children.Add(Fade(s)); }; fill(); f.Line();
-        f.Item(T("onTop"), "", s.ToggleTop, true, s.Note.Top).Item(s.Note.Folded ? T("open") : T("fold"), "Ctrl+W", s.Fold, true, false); if (!s.Note.Empty) f.Item(T("copyAll.win"), "", s.CopyAll, true, false); if (!s.Note.Folded) f.Item(T("addPic"), "", s.AddPicture, true, false);
+        f.Item(T("onTop"), "", s.ToggleTop, true, s.Note.Top).Item(s.Note.Folded ? T("open") : T("fold"), "Ctrl+W", s.Fold, true, false);
         if (s.Team != null) { f.Line(); if (s.Note.Folded) foreach (string w in new[] { "row", "column" }) if (!s.Team.Straight(w)) { string k = w; f.Item(w == "row" ? T("toRow") : T("toColumn"), "", () => { if (s.Team != null) s.Team.Lay(k); }, true, false); } f.Item(T("leaveLine"), "", s.LeaveLine, true, false); }
         return f.Line().Item(T("another"), "Ctrl+N", () => Sheet.Fresh(), true, false).Item(T("delete"), "", s.Discard, true, false);
     }

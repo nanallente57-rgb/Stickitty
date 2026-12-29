@@ -38,6 +38,10 @@ import UniformTypeIdentifiers
 @MainActor final class Photo: NSView {
     /// 圖的四周留給貓爪和把手
     static let rim: CGFloat = 10
+    /// 影子往下。只有測試存圖時畫布是反的，才會改它
+    static var down: CGFloat = -1
+    /// 照片的白邊
+    static let edge: CGFloat = 2.5
     unowned let page: Page; var pic: Rules.Pic { didSet { if pic != oldValue { speak() } } }
     private var image: CGImage?, px = 0, over = false, floating = false
     init(_ p: Page, _ c: Rules.Pic) { page = p; pic = c; super.init(frame: .zero); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)); setAccessibilityElement(true); setAccessibilityRole(.image); speak() }
@@ -50,7 +54,7 @@ import UniformTypeIdentifiers
     var body: NSRect { bounds.insetBy(dx: Self.rim, dy: Self.rim) }
     private var paw: NSRect { NSRect(x: bounds.midX - 11, y: Self.rim - 9, width: 22, height: 20) }
     private var cross: NSRect { NSRect(x: body.maxX - 10, y: body.minY - 8, width: 18, height: 18) }
-    private var grip: NSRect { NSRect(x: body.maxX - 11, y: body.maxY - 11, width: 20, height: 20) }
+    private var grip: NSRect { NSRect(x: body.maxX - 18, y: body.maxY - 18, width: 23, height: 23) }
 
     /// 收起來、藏起來時把圖放掉，不佔記憶體
     func sleep() { image = nil; px = 0 }
@@ -58,21 +62,27 @@ import UniformTypeIdentifiers
         let k = window?.backingScaleFactor ?? 2, need = Int((max(body.width, body.height) * k / 128).rounded(.up)) * 128; if image == nil || need > px || need * 2 < px { px = need; image = Pics.image(pic.file, need) }
     }
     override func draw(_ r: NSRect) {
-        guard let c = NSGraphicsContext.current?.cgContext else { return }; load(); let b = body, shape = CGPath(roundedRect: b, cornerWidth: 5, cornerHeight: 5, transform: nil), loose = pic.line == nil || floating
+        guard let c = NSGraphicsContext.current?.cgContext else { return }; load(); let b = body, up: CGFloat = floating ? 1.5 : 1, line = b.insetBy(dx: Self.edge, dy: Self.edge)
+        func round(_ r: CGRect, _ k: CGFloat) -> CGPath { CGPath(roundedRect: r, cornerWidth: k, cornerHeight: k, transform: nil) }
+        /// 只投影子：y 往下多少、多散、多深
+        func cast(_ y: CGFloat, _ blur: CGFloat, _ a: CGFloat, _ f: () -> Void) { c.saveGState(); c.setShadow(offset: CGSize(width: 0, height: Self.down * y * up), blur: blur * up, color: CGColor(gray: 0, alpha: a)); f(); c.restoreGState() }
         func paint() { if let image { c.interpolationQuality = .high; c.translateBy(x: b.minX, y: b.maxY); c.scaleBy(x: 1, y: -1); c.draw(image, in: CGRect(origin: .zero, size: b.size)) } }
-        c.saveGState(); c.setShadow(offset: CGSize(width: 0, height: loose ? -2.5 : -1), blur: loose ? 7 : 2.5, color: CGColor(gray: 0, alpha: loose ? 0.34 : 0.22))
-        if pic.file.hasSuffix(".png") { paint(); c.restoreGState() } else {   // 去背的圖照它的形狀，其他的是一張有圓角的照片
-            c.addPath(shape); c.setFillColor(.white); c.fillPath(); c.restoreGState(); c.saveGState(); c.addPath(shape); c.clip(); paint(); c.restoreGState(); c.addPath(shape); c.setStrokeColor(CGColor(gray: 0, alpha: 0.14)); c.setLineWidth(0.5); c.strokePath()
+        if pic.file.hasSuffix(".png") { cast(1.8, 4.5, 0.3, paint) } else {   // 去背的圖照它的形狀；其他的像一張沖好的照片：細白邊，上面釘住、下面微微翹起，所以影子在下半截比較重
+            c.setFillColor(.white); cast(3, 6.5, 0.3) { c.addPath(round(CGRect(x: b.minX + 4, y: b.midY, width: b.width - 8, height: b.height / 2 - 1), 3)); c.fillPath() }; cast(0.8, 2.2, 0.24) { c.addPath(round(b, 4)); c.fillPath() }
+            c.saveGState(); c.addPath(round(line, 2)); c.clip(); paint(); c.restoreGState()
         }
         let tint = page.cat.collar
         if pic.line != nil || over {   // 釘著：實心的貓爪；沒釘：滑過去才看得到空心的，點一下釘住
-            c.saveGState(); c.translateBy(x: bounds.midX, y: paw.midY - 0.5); c.scaleBy(x: 1.36, y: -1.36); c.setShadow(offset: CGSize(width: 0, height: -1), blur: 2, color: CGColor(gray: 0, alpha: 0.35)); c.setLineJoin(.round)
+            c.saveGState(); c.translateBy(x: bounds.midX, y: paw.midY - 0.5); c.scaleBy(x: 1.36, y: -1.36); c.setShadow(offset: CGSize(width: 0, height: Self.down), blur: 2, color: CGColor(gray: 0, alpha: 0.35)); c.setLineJoin(.round)
             let on = pic.line != nil; c.beginTransparencyLayer(auxiliaryInfo: nil); c.setLineWidth(2.4); c.setStrokeColor(on ? .white : tint); c.addPath(Shape.paw); c.strokePath(); c.setFillColor(on ? tint : .white); c.addPath(Shape.paw); c.fillPath(); c.endTransparencyLayer(); c.restoreGState()
         }
         guard over else { return }
-        let x = CGPoint(x: cross.midX, y: cross.midY); c.setFillColor(CGColor(gray: 0.15, alpha: 0.82)); c.fillEllipse(in: CGRect(x: x.x - 7.5, y: x.y - 7.5, width: 15, height: 15)); c.setStrokeColor(.white); c.setLineWidth(1.5); c.setLineCap(.round)
-        for s in [CGFloat(-1), 1] { c.move(to: CGPoint(x: x.x - 2.6, y: x.y - 2.6 * s)); c.addLine(to: CGPoint(x: x.x + 2.6, y: x.y + 2.6 * s)) }; c.strokePath()
-        let g = CGRect(x: grip.midX - 5.5, y: grip.midY - 5.5, width: 11, height: 11); c.saveGState(); c.setShadow(offset: CGSize(width: 0, height: -1), blur: 2, color: CGColor(gray: 0, alpha: 0.35)); c.setFillColor(.white); c.fillEllipse(in: g); c.restoreGState(); c.setStrokeColor(tint); c.setLineWidth(2.4); c.strokeEllipse(in: g.insetBy(dx: 1.2, dy: 1.2))
+        // 叉叉是白底一圈項圈色；把手和便簽右下角一樣是兩條斜線，描白邊，什麼照片上都看得到
+        func shade(_ f: () -> Void) { c.saveGState(); c.setShadow(offset: CGSize(width: 0, height: Self.down), blur: 2, color: CGColor(gray: 0, alpha: 0.35)); c.beginTransparencyLayer(auxiliaryInfo: nil); f(); c.endTransparencyLayer(); c.restoreGState() }
+        let x = CGPoint(x: cross.midX, y: cross.midY), o = CGRect(x: x.x - 7.5, y: x.y - 7.5, width: 15, height: 15); c.setLineCap(.round); c.setStrokeColor(tint); shade { c.setFillColor(.white); c.fillEllipse(in: o); c.setLineWidth(1.8); c.strokeEllipse(in: o.insetBy(dx: 0.9, dy: 0.9)) }
+        for s in [CGFloat(-1), 1] { c.move(to: CGPoint(x: x.x - 2.2, y: x.y - 2.2 * s)); c.addLine(to: CGPoint(x: x.x + 2.2, y: x.y + 2.2 * s)) }; c.setLineWidth(1.6); c.strokePath()
+        let g = CGMutablePath(); for d in [CGFloat(4.5), 9.5] { g.move(to: CGPoint(x: b.maxX - 4.5 - d, y: b.maxY - 4.5)); g.addLine(to: CGPoint(x: b.maxX - 4.5, y: b.maxY - 4.5 - d)) }
+        shade { for (k, w) in [(CGColor.white, CGFloat(4)), (tint, 1.8)] { c.addPath(g); c.setStrokeColor(k); c.setLineWidth(w); c.strokePath() } }
     }
 
     // MARK: 滑鼠

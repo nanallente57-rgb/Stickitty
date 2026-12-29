@@ -99,8 +99,6 @@ class Sheet : Window {
     /// 1 放大一級、-1 縮小一級、0 回到設定裡的大小
     public void Grow(int n) { Type_(n == 0 ? Prefs.Size : Rules.Size(Note.Size, n)); }
     public void CopyAll() { if (Note.Empty) return; if (!Page.CopyAll()) return; tools[3].Flash("check"); Hello(0, 600); }
-    /// 從檔案挑圖；也可以直接貼上、拖進來
-    public void AddPicture() { var d = new Microsoft.Win32.OpenFileDialog { Filter = Pics.Filter, Multiselect = true }; if (d.ShowDialog(this) == true) Page.Add(Pics.Files(d.FileNames)); Write(); }
     /// 放了圖之後便簽太矮：往下長到看得到，下面沒位子就往上挪，最多 560
     void Rise() { Page.UpdateLayout(); double need = Page.ExtentHeight - Page.ViewportHeight; if (need < 1) return; var p = Where; var v = Native.Area(p); double h = Math.Min(Math.Max(Note.H, Math.Min(560, v.Height - 8)), Note.H + need); Top = Math.Min(p.Y, Math.Max(v.Bottom - 4, p.Y + Note.H) - h) - Pad; Height = h + Pad * 2; Keep(); UpdateLayout(); }
     public void LeaveLine() { if (Team != null) Team.Drop(this); Keep(); }
@@ -141,7 +139,7 @@ class Sheet : Window {
     /// 拖貓頭：整隊一起走，靠近別隻就吸過去；按住 Shift 只帶走這一隻。沒拖就是點一下，打開
     void Lift(int clicks) {
         var a = Native.Cursor(); Carry c = null; bool alone = Native.Shift; if (Team != null) Team.Raise(this);
-        Drag(() => { var m = Native.Cursor(); double x = (m.X - a.X) / Native.Scale, y = (m.Y - a.Y) / Native.Scale; if (c == null) { if (Math.Abs(x) + Math.Abs(y) <= 3) return; c = new Carry(this, alone || Native.Shift); } c.To(x, y); }, up => { if (c != null) { c.Done(); if (IsMouseOver) Hover(true); } else if (up && clicks == 1) Fold(); });
+        Drag(() => { var m = Native.Cursor(); double x = (m.X - a.X) / Native.Scale, y = (m.Y - a.Y) / Native.Scale; if (c == null) { if (Math.Abs(x) + Math.Abs(y) <= 3) return; c = new Carry(this, alone || Native.Shift); } c.To(x, y); }, up => { if (c != null) { if (c.Done()) Hover(false); else if (IsMouseOver) Hover(true); } else if (up && clicks == 1) Fold(); });
     }
     /// 按住拖的時候一直叫 move，放開（true）或被打斷時叫 end。放開時再 move 一次：最後一段路系統不一定會說
     void Drag(Action move, Action<bool> end) {

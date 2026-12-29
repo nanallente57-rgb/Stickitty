@@ -54,7 +54,7 @@ static class SelfTest {
         var b = Sheet.Fresh(); await Wait(100); var c = Sheet.Fresh(); await Wait(100); Ok("新的不會蓋在一起", b.Left != c.Left); Ok("新的跟著上次的紙、換一隻貓", b.Note.Fur && b.Note.Lines && b.Note.CatId != c.Note.CatId); Ok("第三張拿到鍵盤", c.Page.IsKeyboardFocusWithin); Type("要丟的"); await Wait(); Same("打在第三張", c.Page.Text, "要丟的"); Ok("沒打到別張", b.Page.Text == "");
         c.Discard(); Ok("刪掉後在最近刪除", Store.Bin.Count == 1 && Sheet.All.Count == 2 && Toast.Now != null); Sheet.Rescue(Store.Bin[0]); await Wait(); Ok("救得回來", Store.Bin.Count == 0 && Sheet.All.Count == 3 && Sheet.All[2].Page.Text == "要丟的"); Sheet.All[2].Discard();
         var e = Sheet.Fresh(); e.Discard(); Ok("空白的直接丟", Store.Bin.Count == 1); b.Write(); await Wait(); Type("第二張"); await Wait(); Tap(b.Page, Key.Enter); Type("第二行"); await Wait(); b.Left = 520; b.Top = 260; b.Keep(); b.Fold(); Sheet.HideAll(true); Ok("全部隱藏", Sheet.All.All(x => !x.IsVisible)); Sheet.HideAll(false); Ok("全部顯示", Sheet.All.All(x => x.IsVisible));
-        await Styles(); await Teams(); await Pictures(); await Clean(); foreach (int i in new[] { 0, 1 }) Leave(new Note { Text = "一隊 " + i, Folded = true, X = 700, Y = 200, Styles = { new Run_(0, 2, "bold line-blue") }, Font = "doll", Size = 21, Made = DateTime.UtcNow.AddMinutes(1 + i), Line = new Seat { Id = "t-team", At = new Cell(i, 0), X = 700 + 49 * i, Y = 200 } }, "t-line" + i, "t-line" + i + ".json");
+        await Styles(); await Teams(); await Flicks(); await Pictures(); await Clean(); foreach (int i in new[] { 0, 1 }) Leave(new Note { Text = "一隊 " + i, Folded = true, X = 700, Y = 200, Styles = { new Run_(0, 2, "bold line-blue") }, Font = "doll", Size = 21, Made = DateTime.UtcNow.AddMinutes(1 + i), Line = new Seat { Id = "t-team", At = new Cell(i, 0), X = 700 + 49 * i, Y = 200 } }, "t-line" + i, "t-line" + i + ".json");
         a.Write(); p.Select(3, 0); Type("～"); await Wait();   // 不等存檔就結束
     }
     static string Runs(Sheet s) { return string.Join(";", s.Note.Styles.Select(x => x.At + " " + x.Len + " " + x.Look)); }
@@ -91,7 +91,7 @@ static class SelfTest {
     /// 由上而下、由左而右：是哪幾隻、在哪一格
     static string Say(Team q) { return q == null ? "-" : string.Join(" ", Rules.Order(q.Cells).Select(i => q.Cats[i].Note.Text.Last() + "@" + q.Cells[i].C + "," + q.Cells[i].R)); }
     static bool At(Sheet s, double x, double y) { return Math.Abs(s.Where.X - x) < 1.1 && Math.Abs(s.Where.Y - y) < 1.1; }
-    static async Task Drag(Sheet s, double x, double y, bool alone = false) { var a = s.Where; var c = new Carry(s, alone); for (int i = 1; i <= 8; i++) { c.To((x - a.X) * i / 8, (y - a.Y) * i / 8); await Wait(5); } c.Done(); await Wait(600); }
+    static async Task Drag(Sheet s, double x, double y, bool alone = false) { var a = s.Where; var c = new Carry(s, alone); for (int i = 1; i <= 8; i++) { c.To((x - a.X) * i / 8, (y - a.Y) * i / 8); await Wait(5); } await Wait(100); c.Done(); await Wait(600); }
     static string Places() { return string.Join(" ", Sheet.All.Select(s => Math.Round(s.Where.X) + "," + Math.Round(s.Where.Y) + (s.Note.Folded ? "收" : "開"))); }
     static string Form() { var q = Team.All.FirstOrDefault(); return Team.All.Count + (q == null ? "" : " " + string.Join(" ", Rules.Order(q.Cells).Select(i => q.Cells[i].C + "," + q.Cells[i].R))); }
     static async Task Teams() {
@@ -128,6 +128,39 @@ static class SelfTest {
         var at = new[] { new Cell(0, 0), new Cell(1, 0), new Cell(1, 1), new Cell(2, 1) }; Prefs.Set("lineShape", string.Join(";", c.Select((s, i) => s.Note.Id + " " + at[i].C + " " + at[i].R))); Team.Tidy(); await Wait(700); Ok("照上次的樣子，多的接在後面", Team.All.Count == 1 && c[0].Team.Cats.Count == many && c.Select((s, i) => c[0].Team.Cell(s).Equals(at[i])).All(x => x), Form()); Team.Tidy(); await Wait(600);
         for (int i = 0; i < 45; i++) { var n = new Note { Text = "多 " + i, X = 300, Y = 300 }; Store.Add(n); c.Add(Sheet.Show_(n)); } Prefs.Set("lineAs", "column"); Team.Tidy(); await Wait(900); Ok("太多隻就排成好幾列，都在螢幕裡", Team.All.Count == 1 && !Team.All[0].Straight("column") && Sheet.All.Select(s => s.Where + "").Distinct().Count() == Sheet.All.Count && seen(), Form());
         foreach (var s in c) { s.Discard(); Store.Erase(s.Note); } Toast.Hide_(); foreach (var q in Team.All.ToList()) foreach (var s in q.Cats.ToList()) q.Drop(s); await Wait(600); foreach (var x in had) { if (x.s.Note.Folded != x.f) x.s.Fold(); x.s.Put(x.p); x.s.Keep(); } Ok("都拿掉就沒有了", Team.All.Count == 0); foreach (string k in new[] { "lineAt", "lineShape", "lineAs" }) Prefs.Set(k, "");
+    }
+
+    // ── 往螢幕邊甩 ──
+    static async Task Flicks() {
+        var v = Native.Area(new Point()); double ox = Math.Round(v.Left + v.Width / 2 - 200), oy = Math.Round(v.Top + v.Height / 2 - 60), dx = Rules.Across, dy = Rules.Down, w = Shape.HeadW, h = Shape.HeadH; var c = new List<Sheet>();
+        for (int i = 0; i < 4; i++) { var n = new Note { CatId = Cat.All[i].Id, Text = "甩 " + i, Folded = true, X = ox + i * 120, Y = oy, Made = DateTime.UtcNow.AddSeconds(i) }; Store.Add(n); c.Add(Sheet.Show_(n)); } await Wait(100); var room = v; room.Inflate(1, 1); Action<Sheet, double, double> set = (s, x, y) => { Glide.Stop(s); s.Put(new Point(x, y)); s.Keep(); };
+        // 用這個速度拖一小段就放開；pause：放開前停一下。回傳滑的時候有沒有跑出螢幕
+        Func<Sheet, double, double, bool, int, Task<bool>> flick = async (s, x, y, alone, pause) => {
+            var k = new Carry(s, alone); double t = Glide.Now; while (Glide.Now - t < .08) { double e = Glide.Now - t; k.To(x * e, y * e); await Wait(6); } if (pause > 0) await Wait(pause); k.Done();
+            bool inside = true; for (int i = 0; i < 60; i++) { await Wait(20); if (!c.All(z => room.Contains(new Rect(z.Where.X, z.Where.Y, w, h)))) inside = false; } return inside;
+        };
+        await flick(c[0], 500, 0, false, 0); Ok("慢慢拖就停在放開的地方", c[0].Where.X < ox + 70, c[0].Where + ""); set(c[0], ox, oy); await flick(c[0], 2500, 0, false, 120); Ok("拖得快但停一下才放，也不會滑走", c[0].Where.X < ox + 300, c[0].Where + ""); foreach (var s in c) if (s.Team != null) s.LeaveLine(); await Wait(500); for (int i = 0; i < 4; i++) set(c[i], ox + i * 120, oy);
+        bool fine = await flick(c[3], 2600, 0, false, 0); double right = v.Right - 4 - w; Ok("往右甩，滑到右邊", At(c[3], right, oy) && Math.Abs(c[3].Note.X - right) < 1.1, c[3].Where + " 要 " + right); Ok("滑的時候沒有衝出螢幕", fine);
+        var m = new Carry(c[1], false); m.To(-120 + dx + 4, 3); m.Done(); await Wait(500); Ok("先排好兩隻", c[0].Team != null && c[0].Team == c[1].Team);
+        fine = await flick(c[0], -2400, 0, false, 0); Ok("一排甩到左邊，變成貼邊的一列", At(c[1], v.Left + 4, oy - dy / 2) && At(c[0], v.Left + 4, oy + dy / 2) && c[0].Team == c[1].Team && fine, c[0].Where + " " + c[1].Where);
+        fine = await flick(c[2], 2600, 60, false, 0); Ok("甩過去那裡有別隻，就靠在一起", c[2].Team != null && c[2].Team == c[3].Team && Math.Abs(c[2].Where.X - c[3].Where.X) < 1.1 && Math.Abs(Math.Abs(c[2].Where.Y - c[3].Where.Y) - dy) < 1.1 && fine, c[2].Where + " " + c[3].Where);
+        await flick(c[1], 100, -2400, true, 0); Ok("按 Shift 甩，只有那一隻走", c[1].Team == null && Math.Abs(c[1].Where.Y - v.Top - 4) < 1.1 && c[0].Team == null && At(c[0], v.Left + 4, oy - dy / 2), c[1].Where + " " + c[0].Where); await flick(c[1], 0, 2400, false, 0); Ok("往下甩，停在工作列上面", Math.Abs(c[1].Where.Y - (v.Bottom - 4 - h)) < 1.1, c[1].Where + "");
+        fine = await flick(c[2], 0, 2400, false, 0); Ok("一列甩到下面，變成貼邊的一排", c[2].Team != null && c[2].Team == c[3].Team && Math.Abs(c[2].Where.Y - (v.Bottom - 4 - h)) < 1.1 && Math.Abs(c[2].Where.Y - c[3].Where.Y) < 1.1 && Math.Abs(Math.Abs(c[2].Where.X - c[3].Where.X) - dx) < 1.1 && fine, c[2].Where + " " + c[3].Where);
+        // 擠的過程：一隻隻來，前面的被往兩邊推，不疊在一起，也不跑出去
+        foreach (var s in c) if (s.Team != null) s.LeaveLine(); await Wait(500); double y0 = oy - 60; for (int i = 0; i < 4; i++) set(c[i], ox - 200 + dx * i, y0 + (i > 0 ? 200 : 0)); for (int i = 1; i < 4; i++) { var k = new Carry(c[i], false); k.To(0, -198); k.Done(); } await Wait(700); Ok("先排好四隻", c[0].Team != null && c[0].Team.Cats.Count == 4);
+        {
+            var k = new Carry(c[1], false); double t = Glide.Now; while (Glide.Now - t < .08) { k.To(2400 * (Glide.Now - t), 0); await Wait(6); } k.Done(); double near = 9; bool inside = true, half = false; var turn = new List<int>();
+            for (int z = 0; z < 130; z++) { await Wait(8); for (int i = 0; i < 4; i++) { var a = c[i].Where; if (!turn.Contains(i) && Math.Abs(a.X - right) < 2) turn.Add(i); for (int j = 0; j < i; j++) { var b = c[j].Where; near = Math.Min(near, Math.Sqrt(Math.Pow((a.X - b.X) / dx, 2) + Math.Pow((a.Y - b.Y) / dy, 2))); } if (!room.Contains(new Rect(a.X, a.Y, w, h))) inside = false; } if (turn.Count > 0 && turn.Count < 4 && c[3].Where.Y > y0 + 10 && c[2].Where.Y < y0 - 10 && Math.Abs(c[0].Where.Y - y0) < 2 && c[0].Where.X < right - 40) half = true; }
+            Ok("最前面的先到，後面一隻隻來", string.Join("", turn) == "3210", string.Join("", turn)); Ok("擠到一半：前面兩隻被推到上下兩邊，後面的還在排隊", half); Ok("過程中不疊在一起、不跑出螢幕", near > .7 && inside, near + " " + inside); Ok("最後是一列，正中間還是原本那一排的高度", new[] { 2, 1, 0, 3 }.Select((z, i) => At(c[z], right, y0 + dy * (i - 1.5))).All(z => z), string.Join(" ", c.Select(s => s.Where)));
+        }
+        // 一直往同一邊甩，滿了就折成兩列
+        {
+            var many = new List<Sheet>(); for (int i = 0; i < (int)((v.Height - 8) / dy); i++) { var n = new Note { Text = "滿 " + i, Folded = true, X = ox, Y = oy }; Store.Add(n); var s = Sheet.Show_(n); many.Add(s); var k = new Carry(s, false); double t = Glide.Now; while (Glide.Now - t < .04) { k.To(2600 * (Glide.Now - t), 0); await Wait(6); } k.Done(); } await Wait(1600); var all = c.Concat(many).ToList();
+            Ok("滿了就折成兩列，都貼著右邊、都在螢幕裡", c[0].Team != null && c[0].Team.Cats.Count == all.Count && all.All(s => Math.Abs(s.Where.X - right) < 1.1 || Math.Abs(s.Where.X - right + dx) < 1.1) && all.Select(s => Math.Round(s.Where.X) + "," + Math.Round(s.Where.Y)).Distinct().Count() == all.Count && all.All(s => room.Contains(new Rect(s.Where.X, s.Where.Y, w, h))), string.Join(" ", all.Select(s => s.Where)));
+            foreach (var s in many) { if (s.Team != null) s.LeaveLine(); s.Discard(); Store.Erase(s.Note); } Toast.Hide_(); foreach (var s in c) if (s.Team != null) s.LeaveLine(); await Wait(600);
+        }
+        Prefs.Set("lineUp", ""); set(c[0], ox, oy); await flick(c[0], 2600, 0, false, 0); Ok("設定關掉就不會滑走", c[0].Where.X < ox + 300, c[0].Where + ""); Prefs.Set("lineUp", "1");
+        foreach (var s in c) { s.Discard(); Store.Erase(s.Note); } Toast.Hide_(); foreach (string k in new[] { "lineAt", "lineShape" }) Prefs.Set(k, "");
     }
 
     // ── 點哪一行就寫哪一行、圖片 ──

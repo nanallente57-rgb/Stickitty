@@ -8,7 +8,7 @@ import SwiftUI
         func row(_ v: some View) { let i = NSMenuItem(), h = NSHostingView(rootView: v.frame(width: 252)); h.frame.size = h.fittingSize; i.view = h; m.addItem(i) }
         func add(_ t: String, _ a: Selector, _ k: String = "", on: Bool = false) { let x = m.addItem(withTitle: t, action: a, keyEquivalent: k); x.target = s; x.state = on ? .on : .off }
         row(Looks(sheet: s, cat: s.note.cat)); m.addItem(.separator())
-        add(T("onTop"), #selector(Sheet.toggleTop), on: s.note.top); add(s.note.folded ? T("open") : T("fold"), #selector(Sheet.fold), "w"); if !s.note.empty { add(T("copyAll"), #selector(Sheet.copyAll)) }; if !s.note.folded { add(T("addPic"), #selector(Sheet.addPicture)) }
+        add(T("onTop"), #selector(Sheet.toggleTop), on: s.note.top); add(s.note.folded ? T("open") : T("fold"), #selector(Sheet.fold), "w")
         if let l = s.line { m.addItem(.separator()); if s.note.folded { if !l.straight(.row) { add(T("toRow"), #selector(Sheet.asRow)) }; if !l.straight(.column) { add(T("toColumn"), #selector(Sheet.asColumn)) } }; add(T("leaveLine"), #selector(Sheet.leaveLine)) }
         m.addItem(.separator()); add(T("another"), #selector(Sheet.another), "n"); add(T("delete"), #selector(Sheet.discard)); return m
     }

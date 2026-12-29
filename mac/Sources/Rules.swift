@@ -230,6 +230,51 @@ enum Rules {
         }
         return rest
     }
+    /// 甩出去：放開時夠快（每秒 1200 點以上），就順著甩的方向滑到螢幕邊，貼著邊排好：甩左右是一列，甩上下是一排，放不下就往裡面多排一列。
+    /// a：那群的框，n：幾隻，head：一隻多大，v：放開時的速度，room：螢幕能用的範圍；lo、hi：沿著邊能放的範圍。太慢回 nil
+    static func toss(_ a: (x: Double, y: Double, w: Double, h: Double), _ n: Int, _ head: (w: Double, h: Double), _ v: (x: Double, y: Double), _ room: (x: Double, y: Double, w: Double, h: Double)) -> (way: Way, g: Group, lo: Double, hi: Double)? {
+        guard hypot(v.x, v.y) >= 1200 else { return nil }; let side = abs(v.x) >= abs(v.y), fore = (side ? v.x : v.y) > 0, most = max(2, Int(side ? (room.h - 8) / down : (room.w - 8) / across))
+        let edge = side ? (fore ? room.x + room.w - 4 - head.w : room.x + 4) : (fore ? room.y + room.h - 4 - head.h : room.y + 4), t = max(0, side ? (edge - (fore ? a.x + a.w - head.w : a.x)) / v.x : (edge - (fore ? a.y + a.h - head.h : a.y)) / v.y)
+        let long = Double(min(n, most) - 1) * (side ? down : across) + (side ? head.h : head.w), lo = (side ? room.y : room.x) + 4, hi = max(lo, (side ? room.y + room.h : room.x + room.w) - 4 - long)
+        let at = min(hi, max(lo, floor((side ? a.y + a.h / 2 + v.y * t : a.x + a.w / 2 + v.x * t) - long / 2 + 0.5))); return (side ? .column : .row, Group(x: side ? edge : at, y: side ? at : edge, cells: rows(n, side ? .column : .row, most, back: fore)), lo, hi)
+    }
+    /// 甩過去怎麼擠成一列（一排）：整群先照原樣滑過去，最前面的撞到邊停住，後一隻頂上來從中間鑽進去，把前面的往兩邊推開，一隻接一隻。牠們圓圓的，碰到就滾開，不會疊在一起。
+    /// a：現在的位置，照排好的順序；e：排好後第一隻的位置；v：放開時的速度
+    struct Press {
+        /// 擠好之後由上而下（由左而右）是原本的第幾隻。fore：往右、往下甩
+        static func order(_ l: [Cell], _ w: Way, _ fore: Bool) -> [Int] {
+            func lane(_ i: Int) -> Int { w == .column ? l[i].r : l[i].c }; func deep(_ i: Int) -> Int { (w == .column ? l[i].c : l[i].r) * (fore ? -1 : 1) }; let all = Set(l.indices.map(lane)).sorted()
+            return all.enumerated().flatMap { n, x in
+                var out: [Int] = [], up = n * 2 < all.count; for i in l.indices.filter({ lane($0) == x }).sorted(by: { deep($0) < deep($1) }) { let k = out.count; if k % 2 == 0 { out.insert(i, at: k / 2) } else { out.insert(i, at: up ? k / 2 : k / 2 + 1); up.toggle() } }; return out   // 正中間有一隻的時候，輪流從牠上面、下面鑽
+            }
+        }
+        private let side: Bool, dir: Double, gap: Double, step: Double, m: [Double], lane: [Int], lead: [Bool], edge: Double, top: Double, land: Double, end: Double, far: Double, u: Double, pace: Double, slide: Double
+        /// 每一隻什麼時候撞到邊、全部擠好要多久
+        let hit: [Double], last: Double
+        init(_ a: [(x: Double, y: Double)], _ e: (x: Double, y: Double), _ w: Way, _ v: (x: Double, y: Double)) {
+            let side = w == .column, dir = (side ? v.x : v.y) < 0 ? -1.0 : 1, gap = side ? across : down, step = side ? down : across, m = a.map { (side ? $0.x : $0.y) * dir }, n = a.map { side ? $0.y : $0.x }, top = n.min()!, lane = n.map { Int((($0 - top) / step).rounded()) }
+            lead = m.indices.map { i in !m.indices.contains { lane[$0] == lane[i] && m[$0] > m[i] + 1 } }; let edge = (side ? e.x : e.y) * dir, end = side ? e.y : e.x, far = max(0, edge - m.max()!), u = abs(side ? v.x : v.y), late = max(0, edge - m.min()! - far), lanes = lane.max()! + 1
+            let pace = late == 0 ? 250 : max(450, late / 0.7), slide = min(0.45, 2 * far / (u + pace)); hit = m.map { max(0, slide + (edge - $0 - far) / pace) }; last = slide + late / pace
+            land = min(end + step * Double(max(0, a.count - lanes)), max(end, top + (side ? v.y : v.x) * (u > 0 ? far / u : 0))); (self.lane, self.side, self.dir, self.gap, self.step, self.m, self.top, self.edge, self.end, self.far, self.u, self.pace, self.slide) = (lane, side, dir, gap, step, m, top, edge, end, far, u, pace, slide)
+        }
+        func at(_ t: Double, _ i: Int) -> (x: Double, y: Double) {
+            let q = slide > 0 ? min(1, t / slide) : 1, go = t < slide ? far * q * q * (3 - 2 * q) + u * slide * q * (1 - q) * (1 - q) - pace * slide * q * q * (1 - q) : far + pace * (t - slide), to = m.map { min(edge, $0 + go) }
+            let push = m.indices.map { k in lead[k] ? 1 : { 1 - $0 * $0 }(min(1, (edge - to[k]) / gap)).squareRoot() }, all = push.reduce(0, +), more = lead.filter { !$0 }.count
+            // 整堆的上緣；自己那一排現在的正中間；擠進去之後的位置。還沒碰到邊的走正中間，一邊擠一邊過去
+            let base = top + (land - top) * (far > 0 ? min(1, go / far) : 1) + (more > 0 ? (end - land) * (all - Double(m.count - more)) / Double(more) : 0), mine = m.indices.filter { lane[$0] == lane[i] }, mid = push.prefix(mine[0]).reduce(0, +) + mine.reduce(0) { $0 + push[$1] } / 2, seat = push.prefix(i).reduce(0, +) + push[i] / 2
+            let n = base + step * (mid + (seat - mid) * push[i] - 0.5); return side ? (to[i] * dir, n) : (n, to[i] * dir)
+        }
+    }
+    /// 滑到邊上時那裡已經有別隻：沿著邊往兩頭找最近的地方，靠得上去就靠，沒靠上也不會疊在一起。整條邊都沒空位，就接在那群的尾巴。w：邊是橫的還是直的；lo、hi：沿著邊能放的範圍
+    static func land(_ g: Group, _ near: [Group], _ w: Way, _ lo: Double, _ hi: Double) -> (g: Group, s: Spot?) {
+        func over(_ q: Group, _ near: [Group]) -> Bool { near.contains { t in t.cells.contains { a in q.cells.contains { b in abs(q.x - t.x + Double(b.c - a.c) * across) < across - 2 && abs(q.y - t.y + Double(b.r - a.r) * down) < down - 2 } } } }
+        for k in 0..<500 { for s in k == 0 ? [0.0] : [1, -1] {
+            var q = g; if w == .row { q.x += s * Double(k) * 8 } else { q.y += s * Double(k) * 8 }; let at = w == .row ? q.x : q.y; if k > 0, at < lo || at > hi { continue }
+            if let s = snap(q, near) { return (q, s) }; if !over(q, near) { return (q, nil) }
+        } }
+        guard let i = near.firstIndex(where: { over(.init(x: g.x, y: g.y, cells: g.cells), [$0]) }) else { return (g, nil) }; let c = near[i].cells
+        return (g, Spot(group: i, at: w == .row ? Cell(c: c.map(\.c).max()! + 1, r: c.map(\.r).min()!) : Cell(c: c.map(\.c).min()!, r: c.map(\.r).max()! + 1), cells: c))
+    }
     /// 排成一排（一列）；一排放 most 隻，排不下就再來一排。back：往左（往上）加
     static func rows(_ n: Int, _ w: Way, _ most: Int = .max, back: Bool = false) -> [Cell] {
         (0..<n).map { let a = $0 % most, b = $0 / most * (back ? -1 : 1); return w == .row ? Cell(c: a, r: b) : Cell(c: b, r: a) }

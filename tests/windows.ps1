@@ -14,10 +14,12 @@ public static class U {
     [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; } [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
     public static List<string> Windows(int id) { var l = new List<string>(); EnumWindows((h, p) => { uint q; GetWindowThreadProcessId(h, out q); if (q == id && IsWindowVisible(h)) { var s = new StringBuilder(200); GetWindowText(h, s, 200); R r; GetWindowRect(h, out r); l.Add(r.L + "," + r.T + "," + (r.Rt - r.L) + "," + (r.B - r.T) + "," + s); } return true; }, IntPtr.Zero); return l; }
     public static void Click(int x, int y, bool right) { SetCursorPos(x, y); System.Threading.Thread.Sleep(250); mouse_event(right ? 8u : 2u, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(right ? 16u : 4u, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(500); }
+    /// 一邊移動一邊放開，像甩出去
+    public static void Flick(int x, int y, int dx, int dy) { SetCursorPos(x, y); System.Threading.Thread.Sleep(200); mouse_event(2u, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(60); for (int i = 1; i <= 8; i++) { SetCursorPos(x + dx * i / 8, y + dy * i / 8); System.Threading.Thread.Sleep(10); } mouse_event(4u, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(1500); }
     [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
     public static void Drag(int x, int y, int tx, int ty, bool shift) {
         SetCursorPos(x, y); System.Threading.Thread.Sleep(200); if (shift) keybd_event(0x10, 0, 0, IntPtr.Zero); mouse_event(2u, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(60);
-        for (int i = 1; i <= 20; i++) { SetCursorPos(x + (tx - x) * i / 20, y + (ty - y) * i / 20); System.Threading.Thread.Sleep(15); } mouse_event(4u, 0, 0, 0, IntPtr.Zero); if (shift) keybd_event(0x10, 0, 2, IntPtr.Zero); System.Threading.Thread.Sleep(500);
+        for (int i = 1; i <= 20; i++) { SetCursorPos(x + (tx - x) * i / 20, y + (ty - y) * i / 20); System.Threading.Thread.Sleep(15); } System.Threading.Thread.Sleep(150); mouse_event(4u, 0, 0, 0, IntPtr.Zero); if (shift) keybd_event(0x10, 0, 2, IntPtr.Zero); System.Threading.Thread.Sleep(500);
     }
 }
 '@
@@ -76,6 +78,9 @@ if (-not $p.HasExited) { try {
     $ox = $a.x; $oy = $a.y; [U]::Drag($b.x + 22, $b.y + 20, $b.x + 122, $b.y + 90, $false); $a, $b = Notes; Ok '拖一隻，整隊一起走' ($a.x -eq $ox + 100 -and $a.y -eq $oy + 70 -and $b.x -eq $a.x + 49) "$($a.x),$($a.y) $($b.x),$($b.y)"
     [U]::Drag($a.x + 22, $a.y + 20, $a.x + 222, $a.y + 220, $true); $a, $b = Notes; Shot '5-按 Shift 帶走'; Ok '按 Shift 只帶走一隻' (-not $a.line -and -not $b.line -and $a.x -eq $ox + 300 -and $b.x -eq $ox + 100) "$($a.x),$($a.y) $($b.x),$($b.y)"
     [U]::Drag($b.x + 22, $b.y + 20, $a.x + 22 - 6, $a.y + 20 + 40 + 5, $false); $a, $b = Notes; Shot '5-靠在下面'; Ok '拖到下面也會靠上去' ($a.line.id -and $a.line.id -eq $b.line.id -and $b.x -eq $a.x -and $b.y -eq $a.y + 40) "$($a.x),$($a.y) $($b.x),$($b.y)"; [U]::Drag($b.x + 22, $b.y + 20, $b.x + 222, $b.y + 20, $true); $a, $b = Notes
+    $r = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; [U]::Drag($a.x + 22, $a.y + 20, 800, 400, $false); $a, $b = Notes; [U]::Flick($a.x + 22, $a.y + 20, -320, 20); $a, $b = Notes; Shot '5-往左甩'; Ok '往左甩，滑到左邊' ($a.x -eq $r.Left + 4 -and [math]::Abs($a.y - 400) -lt 160) "$($a.x),$($a.y)"; [U]::Drag($b.x + 22, $b.y + 20, 900, $a.y + 22, $false); $a, $b = Notes; [U]::Flick($b.x + 22, $b.y + 20, -320, 0); $a, $b = Notes; Shot '5-甩過去靠上'; Ok '再甩一隻過去，就靠在一起' ($a.line.id -and $a.line.id -eq $b.line.id -and $a.x -ge $r.Left) "$($a.x),$($a.y) $($b.x),$($b.y)"
+    [U]::Flick($a.x + 22, $a.y + 20, 20, -300); $a, $b = Notes; Shot '5-往上甩成一排'; Ok '整群往上甩，變成貼邊的一排' ($a.y -eq $r.Top + 4 -and $b.y -eq $a.y -and [math]::Abs([math]::Abs($a.x - $b.x) - 49) -lt 1) "$($a.x),$($a.y) $($b.x),$($b.y)"
+    [U]::Flick($a.x + 22, $a.y + 20, 320, 20); $a, $b = Notes; Shot '5-往右甩成一列'; Ok '再往右甩，擠成貼邊的一列' ($a.x -eq $b.x -and $a.x -gt $r.Right - 60 -and [math]::Abs([math]::Abs($a.y - $b.y) - 40) -lt 1) "$($a.x),$($a.y) $($b.x),$($b.y)"; [U]::Drag($b.x + 22, $b.y + 20, 900, 500, $true)
     [Windows.Forms.SendKeys]::SendWait('^%l'); Start-Sleep 1; Shot '5-全部收好'; $a, $b = Notes; Ok 'Ctrl+Alt+L 全部排好' ($a.line.id -and $a.line.id -eq $b.line.id)
     Start-Process $app; Start-Sleep 3; Ok '再打開一次不會變兩個' (@(Get-Process Stickitty -ErrorAction Ignore).Count -eq 1)
     $before = (Texts) -join '|'; Stop-Process $p -Force; Start-Sleep 1; $p = Start-Process $app -PassThru; Start-Sleep 5; Shot '6-重開'; Ok '關掉重開，兩張都在、內容一樣' (-not $p.HasExited -and [U]::Windows($p.Id).Count -ge 2 -and ((Texts) -join '|') -eq $before); if (-not $p.HasExited) { Stop-Process $p -Force }

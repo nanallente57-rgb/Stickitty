@@ -48,12 +48,18 @@ import AppKit
     /// 點一隻，整群都到前面來
     func raise(_ s: Sheet) { for c in cats where c !== s && c.note.folded { c.order(.below, relativeTo: s.windowNumber) } }
     /// 排成一排、一列
-    func lay(_ w: Rules.Way) { let o = Rules.order(cells); cats = o.map { cats[$0] }; cells = Rules.rows(cats.count, w, Self.most(w, CGPoint(x: x, y: y)), back: back(w)); inside(); settle(); sort() }
+    func lay(_ w: Rules.Way) { again(Rules.rows(cats.count, w, Self.most(w, CGPoint(x: x, y: y)), back: back(w))); inside(); settle(); sort() }
+    /// 換成這些格子；沒說順序就照原本的由上而下、由左而右
+    fileprivate func again(_ c: [Rules.Cell], _ o: [Int]? = nil) { let o = o ?? Rules.order(cells); cats = o.map { cats[$0] }; cells = c }
+    /// 甩過去接在別隻後面，整條比螢幕還長：全部重排，貼著邊折成兩列
+    fileprivate func fit(_ w: Rules.Way, _ p: CGPoint) {
+        let k = cells.map(w == .row ? \.c : \.r), n = Self.most(w, p); guard k.max()! - k.min()! >= n else { return }; if w == .row { y = p.y } else { x = p.x }; again(Rules.rows(cats.count, w, n, back: Self.back(w, p)))
+    }
     private func back(_ w: Rules.Way) -> Bool { Self.back(w, CGPoint(x: x, y: y)) }
     private static func back(_ w: Rules.Way, _ p: CGPoint) -> Bool { let v = Sheet.room(p); return w == .row ? p.y > v.midY : p.x > v.midX }
     /// 這個螢幕一排（一列）最多放幾隻
     private static func most(_ w: Rules.Way, _ p: CGPoint) -> Int { let v = Sheet.room(p); return max(2, Int(w == .row ? (v.width - 8) / Rules.across : (v.height - 8) / Rules.down)) }
-    private var box: CGRect {
+    fileprivate var box: CGRect {
         let c = cells.map(\.c), r = cells.map(\.r), a = point(.init(c: c.min() ?? 0, r: r.min() ?? 0)), b = point(.init(c: c.max() ?? 0, r: r.max() ?? 0)); return CGRect(x: a.x, y: a.y, width: b.x - a.x + Shape.headSize.width, height: b.y - a.y + Shape.headSize.height)
     }
     /// 整群拉回螢幕裡
@@ -102,10 +108,10 @@ import AppKit
 
 /// 拖貓頭：平常拖一隻，整群一起走；按住 Shift 只帶走那一隻。靠近別隻就吸過去，靠到中間就把別隻擠開
 @MainActor final class Carry {
-    private let lead: Sheet, line: Line?, from: Line?, lines: [Line], cats: [Sheet], start: CGPoint, mine: [Rules.Cell]
+    private let lead: Sheet, line: Line?, from: Line?, lines: [Line], cats: [Sheet], start: CGPoint; private var mine: [Rules.Cell]
     /// 帶走一隻時：原本的格子（牠那格空著）、補上之後的格子
     private var hole: [Rules.Cell] = [], shut: [Rules.Cell] = [], seat = Rules.Cell(c: 0, r: 0), home = false
-    private var spot: Rules.Spot?, off = CGPoint.zero, since = 0.0, aim = CGPoint.zero, timer: Timer?
+    private var spot: Rules.Spot?, off = CGPoint.zero, since = 0.0, aim = CGPoint.zero, timer: Timer?, trail: [(t: Double, p: CGPoint)] = []
     init(_ s: Sheet, alone: Bool) {
         lead = s; let q = s.line; line = alone ? nil : q; from = alone ? q : nil; start = q.map { alone ? $0.point(s) : CGPoint(x: $0.x, y: $0.y) } ?? s.spot; mine = line?.cells ?? [.init(c: 0, r: 0)]
         if let from { let i = from.cats.firstIndex { $0 === s }!; seat = from.cells[i]; hole = from.cells; hole.remove(at: i); shut = Rules.without(from.cells, i); from.take(s, hole); home = true }
@@ -115,6 +121,7 @@ import AppKit
     private var near: [Rules.Group] { lines.map(\.group) + cats.map { .init(x: $0.note.x, y: $0.note.y, cells: [.init(c: 0, r: 0)]) } }
     /// d：滑鼠從按下去的地方走了多遠
     func to(_ d: CGPoint) {
+        if trail.last?.p != d { trail.append((Glide.now, d)); if trail.count > 40 { trail.removeFirst(20) } }
         let p = CGPoint(x: start.x + d.x, y: start.y + d.y), back = from != nil && hypot(d.x, d.y) <= Rules.reach
         if let from, back != home { home = back; from.set(back ? hole : shut); if spot?.push != true || lines[spot!.group] !== from { from.settle(from: start) } }   // 走遠了，後面的才補上來
         let new = Prefs.d.bool(forKey: "lineUp") && !back ? Rules.snap(.init(x: p.x, y: p.y, cells: mine), near) : nil
@@ -132,35 +139,59 @@ import AppKit
         let e = left, p = CGPoint(x: aim.x + e.x, y: aim.y + e.y); if let line { line.move(p); line.settle(glide: false) } else { lead.put(p) }
         if e == .zero { timer?.invalidate(); timer = nil } else if timer == nil { let t = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.place() } }; RunLoop.main.add(t, forMode: .common); timer = t }
     }
-    func done() {
-        timer?.invalidate(); timer = nil; line?.move(aim)
-        if home, let from { from.join([lead], [seat]); from.settle(); return from.sort() }
+    /// 放開前那一瞬間有多快；停下來才放就是 0
+    private var speed: CGPoint {
+        let t = Glide.now, l = trail.filter { $0.t > t - 0.09 }; guard let a = l.first, let b = l.last, b.t > t - 0.05, b.t - a.t > 0.012 else { return .zero }; return CGPoint(x: (b.p.x - a.p.x) / (b.t - a.t), y: (b.p.y - a.p.y) / (b.t - a.t))
+    }
+    /// 甩出去：整群貼著螢幕邊排好；那裡有別隻就靠過去
+    private func toss(_ v: CGPoint) -> (w: Rules.Way, p: CGPoint)? {
+        guard !home, Prefs.d.bool(forKey: "lineUp") else { return nil }; let r = Sheet.room(aim), z = Shape.headSize, b = line?.box ?? CGRect(origin: aim, size: z)
+        guard let t = Rules.toss((b.minX, b.minY, b.width, b.height), mine.count, (z.width, z.height), (v.x, v.y), (r.minX, r.minY, r.width, r.height)) else { return nil }; let l = near, (g, s) = Rules.land(t.g, l, t.way, t.lo, t.hi)
+        if let o = spot, o.push, s?.push != true || s?.group != o.group { lines[o.group].settle(from: aim) }; line?.again(g.cells, Rules.Press.order(mine, t.way, (t.way == .column ? v.x : v.y) > 0)); mine = g.cells
+        spot = s; aim = s.map { CGPoint(x: l[$0.group].x + Double($0.at.c) * Rules.across, y: l[$0.group].y + Double($0.at.r) * Rules.down) } ?? CGPoint(x: g.x, y: g.y); return (t.way, CGPoint(x: t.g.x, y: t.g.y))
+    }
+    /// 回傳是不是甩出去的
+    @discardableResult func done() -> Bool {
+        timer?.invalidate(); timer = nil; line?.move(aim); let v = speed, l = line, at = Dictionary(uniqueKeysWithValues: (l?.cats ?? [lead]).map { (ObjectIdentifier($0), l?.point($0) ?? aim) }), edge = toss(v), flung = edge != nil, movers = l?.cats ?? [lead]; l?.move(aim)
+        func slide(_ to: [CGPoint]) { if let edge { Glide.toss(movers, movers.map { at[ObjectIdentifier($0)]! }, to, edge.w, v) } }
+        if home, let from { from.join([lead], [seat]); from.settle(); from.sort(); return false }
         if let n = spot {
-            let q = n.group < lines.count ? lines[n.group] : Line(near[n.group].x, near[n.group].y), movers = line?.cats ?? [lead]; if n.group >= lines.count { q.join([cats[n.group - lines.count]], n.cells) } else { q.set(n.cells) }
-            line?.gone(); q.join(movers, mine.map { $0 + n.at }); q.settle(); q.sort(); for s in q.cats where s.note.folded { s.view.hello(0) }   // 排好了，大家眨個眼
-        } else if let line { line.settle(); line.save() } else { Glide.to(lead, aim); lead.note.x = aim.x; lead.note.y = aim.y; Store.save(lead.note) }
-        if let from, !from.cats.isEmpty { from.sort() }
+            let q = n.group < lines.count ? lines[n.group] : Line(near[n.group].x, near[n.group].y); if n.group >= lines.count { q.join([cats[n.group - lines.count]], n.cells) } else { q.set(n.cells) }
+            line?.gone(); q.join(movers, mine.map { $0 + n.at }); if let edge { q.fit(edge.w, edge.p); q.inside() }; slide(movers.map(q.point)); q.settle(); q.sort(); for s in q.cats where s.note.folded && !(flung && movers.contains { $0 === s }) { s.view.hello(0) }   // 排好了，大家眨個眼
+        } else if let line { slide(movers.map(line.point)); line.settle(); line.sort() } else { if flung { slide([aim]) } else { Glide.to(lead, aim) }; lead.note.x = aim.x; lead.note.y = aim.y; Store.save(lead.note) }
+        if let from, !from.cats.isEmpty { from.sort() }; return flung
     }
 }
 
 /// 讓貓頭滑過去，不是跳過去：像彈簧一樣，慢慢讓開、稍微過頭再回來。都到了就停，不會一直跑
 @MainActor enum Glide {
-    private struct One { let s: Sheet; var p: CGPoint, v = CGPoint.zero, b: CGPoint, go: Double }
+    private struct One { let s: Sheet; var p: CGPoint, v = CGPoint.zero, b: CGPoint, go: Double, w = 17.0, z = 0.74, way: ((Double) -> CGPoint?)? = nil }
     private static var going: [ObjectIdentifier: One] = [:], timer: Timer?, last = 0.0
     static var now: Double { ProcessInfo.processInfo.systemUptime }
     static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     /// 半路改去別的地方，速度接著走，不會頓一下
     static func to(_ s: Sheet, _ b: CGPoint, wait: Double = 0) {
-        let k = ObjectIdentifier(s); if var g = going[k] { if g.b != b { g.b = b; going[k] = g }; return }; let a = s.spot; guard a != b else { return }
+        let k = ObjectIdentifier(s); if var g = going[k] { if g.b != b { g.b = b; g.way = nil; going[k] = g }; return }; let a = s.spot; guard a != b else { return }
         guard s.isVisible, !still else { return s.put(b) }
-        going[k] = One(s: s, p: a, b: b, go: now + min(wait, 0.2)); if timer == nil { last = now; let t = Timer(timeInterval: 1 / 120, repeats: true) { _ in MainActor.assumeIsolated { step() } }; RunLoop.main.add(t, forMode: .common); timer = t }
+        going[k] = One(s: s, p: a, b: b, go: now + min(wait, 0.2)); run()
+    }
+    /// 甩出去的：接著放開時的速度滑，一隻隻擠到邊上，不會衝過頭；撞到的時候瞇一下眼。a：現在排成的樣子，b：要去的地方
+    static func toss(_ l: [Sheet], _ a: [CGPoint], _ b: [CGPoint], _ w: Rules.Way, _ v: CGPoint) {
+        let p = Rules.Press(a.map { ($0.x, $0.y) }, (b[0].x, b[0].y), w, (v.x, v.y)), line = b.indices.allSatisfy { let d = Double($0); return hypot(b[$0].x - b[0].x - (w == .row ? d * Rules.across : 0), b[$0].y - b[0].y - (w == .row ? 0 : d * Rules.down)) < 1 }, k = 45.0
+        for (i, s) in l.enumerated() where s.note.folded {
+            guard s.isVisible, !still else { stop(s); s.put(b[i]); continue }; let x = b[i].x - s.spot.x, y = b[i].y - s.spot.y; func cap(_ v: Double, _ d: Double) -> Double { v * d <= 0 ? 0 : max(-k * abs(d), min(k * abs(d), v)) }   // 折成兩列的那種就各走各的
+            going[ObjectIdentifier(s)] = One(s: s, p: s.spot, v: CGPoint(x: cap(v.x, x), y: cap(v.y, y)), b: b[i], go: now, w: line ? k : 14, z: 1, way: line ? { t in t < p.last ? { CGPoint(x: $0.x, y: $0.y) }(p.at(t, i)) : nil } : nil); s.view.hello(max(0.01, p.hit[i]))
+        }; run()
+    }
+    private static func run() {
+        if timer == nil { last = now; let t = Timer(timeInterval: 1 / 120, repeats: true) { _ in MainActor.assumeIsolated { step() } }; RunLoop.main.add(t, forMode: .common); timer = t }
     }
     static func stop(_ s: Sheet) { going[ObjectIdentifier(s)] = nil; if going.isEmpty { timer?.invalidate(); timer = nil } }
     private static func step() {
-        let t = now, dt = min(0.05, t - last), n = max(1, Int((dt / 0.004).rounded(.up))), h = dt / Double(n), w = 17.0, z = 0.74; last = t
+        let t = now, dt = min(0.05, t - last), n = max(1, Int((dt / 0.004).rounded(.up))), h = dt / Double(n); last = t
         for (k, g) in going where g.go <= t {
-            var g = g; for _ in 0..<n { g.v.x += (-w * w * (g.p.x - g.b.x) - 2 * z * w * g.v.x) * h; g.v.y += (-w * w * (g.p.y - g.b.y) - 2 * z * w * g.v.y) * h; g.p.x += g.v.x * h; g.p.y += g.v.y * h }
-            if hypot(g.p.x - g.b.x, g.p.y - g.b.y) < 0.4, hypot(g.v.x, g.v.y) < 12 { stop(g.s); g.s.put(g.b) } else { going[k] = g; g.s.put(g.p) }
+            var g = g; let w = g.w, z = g.z, on = g.way?(t - g.go), b = on ?? g.b; for _ in 0..<n { g.v.x += (-w * w * (g.p.x - b.x) - 2 * z * w * g.v.x) * h; g.v.y += (-w * w * (g.p.y - b.y) - 2 * z * w * g.v.y) * h; g.p.x += g.v.x * h; g.p.y += g.v.y * h }
+            if on == nil, hypot(g.p.x - g.b.x, g.p.y - g.b.y) < 0.4, hypot(g.v.x, g.v.y) < 12 { stop(g.s); g.s.put(g.b) } else { going[k] = g; g.s.put(g.p) }
         }
     }
 }
