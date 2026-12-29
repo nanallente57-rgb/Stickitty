@@ -112,7 +112,7 @@ struct Ways: View {
 }
 /// 調透明度：抓著尾巴往右拉，貓就變長，頭留在左邊。牠佔整條的幾成，便簽就有幾成清楚；普通長度的貓剛好是 20％
 final class LongCat: NSView {
-    static let least = 0.2, high: CGFloat = 33
+    static let least = 0.2, high: CGFloat = 31
     private(set) var value: Double; var cat: Cat { didSet { needsDisplay = true } }
     private let change: (Double) -> Void; private var shown: Double, tick: Timer?
     init(_ v: Double, _ c: Cat, _ f: @escaping (Double) -> Void) { value = v; shown = v; cat = c; change = f; super.init(frame: CGRect(x: 0, y: 0, width: 176, height: Self.high)); setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel(T("opacity")); speak() }

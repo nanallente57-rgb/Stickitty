@@ -117,7 +117,7 @@ static class Options {
 class LongCat : FrameworkElement {
     public const double Least = .2; public double Value { get; private set; } readonly Cat cat; readonly Action<double> change; double hold;
     static readonly DependencyProperty ShownProperty = DependencyProperty.Register("Shown", typeof(double), typeof(LongCat), new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender));
-    public LongCat(double v, Cat c, Action<double> f) { Value = v; cat = c; change = f; SetValue(ShownProperty, v); Height = 33; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, T("opacity")); }
+    public LongCat(double v, Cat c, Action<double> f) { Value = v; cat = c; change = f; SetValue(ShownProperty, v); Height = 31; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, T("opacity")); }
     /// glide：點在遠處時慢慢長過去
     public void Set(double v, bool glide = false) {
         v = Math.Round(Math.Min(1, Math.Max(Least, v > .975 ? 1 : v)), 2); if (v != Value) { Value = v; change(v); } double from = (double)GetValue(ShownProperty); BeginAnimation(ShownProperty, null); SetValue(ShownProperty, v);
@@ -130,7 +130,7 @@ class LongCat : FrameworkElement {
     protected override void OnMouseMove(MouseEventArgs e) { double x = e.GetPosition(this).X; if (IsMouseCaptured && x != at) { at = x; Pull(x); } }
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { ReleaseMouseCapture(); }
     protected override void OnKeyDown(KeyEventArgs e) { if (e.Key == Key.Left || e.Key == Key.Right) { Set(Value + (e.Key == Key.Left ? -.05 : .05)); e.Handled = true; } }
-    protected override void OnRender(DrawingContext dc) { dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight)); dc.DrawRoundedRectangle(Shape.Grey(Look.Dark ? 1 : 0, .12), null, new Rect(0, 31, ActualWidth, 2), 1, 1); cat.Long(dc, ActualWidth * (double)GetValue(ShownProperty), 31); }
+    protected override void OnRender(DrawingContext dc) { dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight)); dc.DrawRoundedRectangle(Shape.Grey(Look.Dark ? 1 : 0, .12), null, new Rect(0, 29, ActualWidth, 2), 1, 1); cat.Long(dc, ActualWidth * (double)GetValue(ShownProperty), 29); }
 }
 
 /// 收起來的貓頭旁邊的小字：這是哪一張

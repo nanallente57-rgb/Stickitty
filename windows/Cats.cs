@@ -33,7 +33,7 @@ class Cat {
     static Point[][] halves; static Rect[] eyes;
     /// 翹著尾巴的貓剪影，從 0 往右拉到 l，腳踩在 y＝foot：後半（屁股和尾巴）往右，前半（頭）不動。尺寸和 Mac 的 Shape.long 一樣
     public void Long(DrawingContext dc, double l, double foot) {
-        const double k = .388; double more = Math.Max(0, l / k - 90.6); var g = new StreamGeometry { FillRule = FillRule.EvenOdd };
+        const double k = .441; double more = Math.Max(0, l / k - 79.8); var g = new StreamGeometry { FillRule = FillRule.EvenOdd };
         using (var c = g.Open()) {
             var rear = halves[0].Select(v => new Point(v.X + more, v.Y)).ToArray(); c.BeginFigure(rear[0], true, true); c.PolyBezierTo(rear.Skip(1).ToArray(), true, true); c.LineTo(halves[1][0], true, true); c.PolyBezierTo(halves[1].Skip(1).ToArray(), true, true);
             foreach (var e in eyes) { double r = e.Width / 2; var a = new Size(r, r); c.BeginFigure(new Point(e.Left, e.Top + r), true, true); c.ArcTo(new Point(e.Right, e.Top + r), a, 0, false, SweepDirection.Clockwise, true, true); c.LineTo(new Point(e.Right, e.Bottom - r), true, true); c.ArcTo(new Point(e.Left, e.Bottom - r), a, 0, false, SweepDirection.Clockwise, true, true); }
