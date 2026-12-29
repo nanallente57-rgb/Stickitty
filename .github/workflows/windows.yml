@@ -30,3 +30,19 @@ jobs:
           git init -q && git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "${{ github.sha }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/ci/${{ matrix.os }}
+  # 推上 v 開頭的標籤時：兩台都測過了，才把測過的 exe 放進同名的發布草稿。草稿和發布都由人來
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Put the tested exe in the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git init -q r && cd r
+          git fetch -q --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" refs/ci/windows-2025
+          test "$(git log -1 --format=%s FETCH_HEAD)" = "$GITHUB_SHA"
+          git show FETCH_HEAD:Stickitty.exe > Stickitty.exe && sha256sum Stickitty.exe
+          gh release upload "$GITHUB_REF_NAME" Stickitty.exe --clobber

@@ -24,7 +24,7 @@ While working on a Mac, `zsh windows/build.sh` makes a quick build with the C# c
 
 ## Cats and words
 
-- The cats are drawn in `mac/Sources/Cat.swift`. After changing them, run `zsh shared/export.sh`, so the Windows version gets the same shapes.
+- The cats are drawn in `mac/Sources/Cat.swift` and the pins in `mac/Sources/Pins.swift`. After changing them, run `zsh shared/export.sh`, so the Windows version gets the same shapes.
 - The interface text is in `shared/words.json`: Traditional Chinese, Simplified Chinese, English, Japanese, in this order. To check that nothing is missing, run `python3 tests/words.py`.
 
 ## Tests
@@ -33,6 +33,8 @@ While working on a Mac, `zsh windows/build.sh` makes a quick build with the C# c
 - `zsh tests/run.sh ime`: typing with the real Pinyin input method, which is switched on for a few seconds.
 - `zsh tests/windows.sh`: the Windows app, in the CrossOver bottle, without showing anything, together with a few thousand saves to see that nothing keeps growing. Add `show` to save pictures of every language to `windows/build/看`. The bottle cannot show crossed-out text or paste pictures, and has no Chinese or Japanese input method.
 - `tests/windows.ps1`: the Windows app on real Windows. It uses the mouse and the keyboard and clears the notes, so it only runs on GitHub's machines.
+
+Every push that touches more than documents, pictures or the Mac app is built and tested on Windows Server 2022 and 2025. When a tag such as `v1.1` is pushed and both pass, the `Stickitty.exe` they tested is added to the draft release with that name.
 
 ## The pictures in the README
 
@@ -54,6 +56,6 @@ The frames are saved in `~/Library/Containers/app.stickitty.Stickitty.test/Data/
 |---|---|
 | `mac/Sources` | Swift. `Sheet` is a note, `Page` the text in it, `Pens` the bar for bold and highlighters, `Fonts` the fonts, `Photo` the pictures, `Lines` the groups of cat heads, `Options` its menu, `StatusPanel` the panel in the menu bar, `Rules` the to-dos, styles, sizes, pictures and snapping, `Store` the files, `Cat` the cats |
 | `windows` | C#, with the same names, except that `Teams` is `Lines` and `Faces` is `Fonts`. `Flyout` has the menus and the panel, `Native` whatever has to be asked of Windows directly |
-| `shared` | The 104 rule cases, the shapes of the cats, the words, the note format |
+| `shared` | The 134 rule cases, the shapes of the cats, the words, the note format |
 | `icon` | The icon. `zsh icon/make.sh` draws it and makes both formats |
 | `tests` | Tests, and the code that makes the README pictures |
