@@ -1,0 +1,1 @@
+Teams.cs(168,25): warning CS0649: Field 'Glide.Force' is never assigned to, and will always have its default value 
