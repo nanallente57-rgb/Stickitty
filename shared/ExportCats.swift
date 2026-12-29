@@ -19,7 +19,7 @@ func piece(_ l: CAShapeLayer, eye: Bool = false) -> [String: Any] {
         var d: [String: Any] = ["id": c.rawValue, "name": c.name, "paper": hex(c.paper), "words": hex(c.words), "ink": hex(c.ink), "collar": hex(c.collar)]
         d["coat"] = (coat.sublayers ?? []).map { piece($0 as! CAShapeLayer) }; d["face"] = a.sublayers!.dropFirst().map { piece($0 as! CAShapeLayer, eye: $0 === e) }; cats.append(d); Shape.wink(e, true); wink = svg(e.path!)
     }
-    let pins: [[String: Any]] = Pin.allCases.map { n in ["tilt": Double(n.tilt), "low": Double(n.box.minY), "high": Double(n.box.maxY), "parts": n.parts.map { q -> [String: Any] in var d: [String: Any] = ["d": svg(q.d), "w": Double(q.w), "ink": q.ink.rawValue]; if q.back { d["back"] = true }; if q.edge { d["edge"] = true }; if q.wire { d["wire"] = true }; return d }] }
+    let pins: [[String: Any]] = Pin.allCases.map { n in ["tilt": Double(n.tilt), "low": Double(n.box.minY), "high": Double(n.box.maxY), "rest": Double(n.rest), "flat": [n.flat.minX, n.flat.minY, n.flat.width, n.flat.height].map { Double($0) }, "parts": n.parts.map { q -> [String: Any] in var d: [String: Any] = ["d": svg(q.d), "w": Double(q.w), "ink": q.ink.rawValue]; if q.back { d["back"] = true }; if q.edge { d["edge"] = true }; if q.wire { d["wire"] = true }; return d }] }
     let all: [String: Any] = ["cats": cats, "pins": pins, "clip": clip, "head": svg(Shape.head), "wink": wink, "paw": svg(Shape.paw)]
     try! JSONSerialization.data(withJSONObject: all, options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]).write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
 } }

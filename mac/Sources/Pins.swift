@@ -39,23 +39,30 @@ enum Pin: Int, CaseIterable {
         Part(d: p { $0.move(to: at(2, 3)); $0.addLine(to: at(2, -10)); $0.addCurve(to: at(-3.8, -10), control1: at(2, -13.8), control2: at(-3.8, -13.8)); $0.addLine(to: at(-3.8, 4.6)); $0.addCurve(to: at(0, 8.4), control1: at(-3.8, 7.2), control2: at(-2.2, 8.4)) }, w: 1.7, back: true, wire: true),
         Part(d: p { $0.move(to: at(0, 8.4)); $0.addCurve(to: at(3.8, 4.6), control1: at(2.2, 8.4), control2: at(3.8, 7.2)); $0.addLine(to: at(3.8, -12.4)); $0.addCurve(to: at(-1.8, -12.4), control1: at(3.8, -16.2), control2: at(-1.8, -16.2)); $0.addLine(to: at(-1.8, 1.4)) }, w: 1.7, wire: true)], -0.42, -1, -2.4) + put([Part(d: Shape.paw)], -0.42, 2.7, 5.9, 0.74)
     /// 紙膠帶
-    static let tapeParts: [Part] = put([Part(d: p { p in p.move(to: at(-12, 4.2)); p.addLine(to: at(12, 4.2)); for i in 0..<4 { let y = 4.2 - CGFloat(i) * 2.1; p.addLine(to: at(11, y - 1.05)); p.addLine(to: at(12, y - 2.1)) }; p.addLine(to: at(-12, -4.2)); for i in 0..<4 { let y = -4.2 + CGFloat(i) * 2.1; p.addLine(to: at(-11, y + 1.05)); p.addLine(to: at(-12, y + 2.1)) }; p.closeSubpath() }, edge: false)] + put([Part(d: Shape.paw, ink: .white, edge: false)], 0, -6, 0.2, 0.6) + put([Part(d: Shape.paw, ink: .white, edge: false)], 0, 2, 0.2, 0.6), -0.09, 0, 0)
+    static let tapeParts: [Part] = put([Part(d: p { p in p.move(to: at(-13, 4.4)); p.addLine(to: at(13, 4.4)); for i in 0..<4 { let y = 4.4 - CGFloat(i) * 2.2; p.addLine(to: at(12, y - 1.1)); p.addLine(to: at(13, y - 2.2)) }; p.addLine(to: at(-13, -4.4)); for i in 0..<4 { let y = -4.4 + CGFloat(i) * 2.2; p.addLine(to: at(-12, y + 1.1)); p.addLine(to: at(-13, y + 2.2)) }; p.closeSubpath() }, edge: false)] + [-7.4, 0, 7.4].flatMap { put([Part(d: Shape.paw, ink: .white, edge: false)], 0, $0, 0.1, 0.62) }, -0.09, 0, 0)
     /// 貓手從上面伸下來踩著
     static let handParts: [Part] = put([
         Part(d: p { $0.move(to: at(-5, 7)); $0.addCurve(to: at(-6.8, -3.4), control1: at(-5, 2), control2: at(-6.8, 0.2)); $0.addCurve(to: at(6.8, -3.4), control1: at(-6.8, -10), control2: at(6.8, -10)); $0.addCurve(to: at(5, 7), control1: at(6.8, 0.2), control2: at(5, 2)); $0.closeSubpath() }, ink: .fur),
         Part(d: p { $0.move(to: at(-2.3, -7.2)); $0.addLine(to: at(-2.2, -4.6)); $0.move(to: at(2.3, -7.2)); $0.addLine(to: at(2.2, -4.6)) }, w: 1.1, ink: .ink, edge: false), Part(d: p { $0.move(to: at(-4.8, 6.8)); $0.addLine(to: at(4.8, 6.8)) }, w: 3.2)], 0, 0, 0.4)
 
     var parts: [Part] { [Self.pawParts, Self.boneParts, Self.bellParts, Self.clipParts, Self.pawClipParts, Self.tapeParts, Self.handParts][rawValue] }
-    /// 拿下來時歪多少
-    var tilt: CGFloat { [0.22, 0.3, 0.3, 0.2, 0.25, 0.3, 0.16][rawValue] }
-    private static let boxes = allCases.map { n in n.parts.reduce(CGRect.null) { $0.union($1.d.boundingBoxOfPath.insetBy(dx: -$1.w / 2 - 1, dy: -$1.w / 2 - 1)) } }
-    /// 從最下面到最上面
+    /// 拿下來時轉多少：長的幾乎躺平，才不會擋到上面的字
+    var tilt: CGFloat { [0.32, -0.38, -0.75, 0.24, -0.92, 0.2, 0.34][rawValue] }
+    /// 拿下來時有多少還搭在照片上
+    private var lap: CGFloat { [5, 5, 9, 9, 5, 4, 7][rawValue] }
+    private static func bounds(_ l: [Part]) -> CGRect { l.reduce(CGRect.null) { $0.union($1.d.boundingBoxOfPath.insetBy(dx: -$1.w / 2 - 1, dy: -$1.w / 2 - 1)) } }
+    private static let boxes = allCases.map { bounds($0.parts) }
+    private static let flats = allCases.map { n in bounds(put(n.parts, n.tilt, 0, 0)) }
+    /// 釘著時、拿下來轉過之後，各佔多大
     var box: CGRect { Self.boxes[rawValue] }
+    var flat: CGRect { Self.flats[rawValue] }
+    /// 拿下來時放多高
+    var rest: CGFloat { -lap - flat.minY }
 
     /// 從拿下來（0）到釘好（1）的路上：先抬高到離開紙，再往下夾住。room 是照片上面還有多少空位
     func pose(_ u: CGFloat, room: CGFloat) -> (y: CGFloat, a: CGFloat, held: Bool) {
         func ease(_ x: CGFloat) -> CGFloat { let t = min(1, max(0, x)); return t * t * (3 - 2 * t) }
-        let top = max(0, room - box.maxY), low = max(9, -box.minY - 3), rest = min(top, low), clear = min(top, max(low + 2, 1 - box.minY)); return u < 0.4 ? (rest + (clear - rest) * ease(u / 0.4), tilt * (1 - ease(u / 0.4)), false) : (clear * (1 - ease((u - 0.4) / 0.6)), 0, true)
+        let low = min(rest, max(0, room - flat.maxY)), clear = max(0, min(room - box.maxY, 1 - box.minY)); return u < 0.4 ? (low + (clear - low) * ease(u / 0.4), tilt * (1 - ease(u / 0.4)), false) : (clear * (1 - ease((u - 0.4) / 0.6)), 0, true)
     }
 
     static func color(_ i: Ink, _ c: Cat) -> CGColor {

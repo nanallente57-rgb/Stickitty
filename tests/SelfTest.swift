@@ -12,9 +12,10 @@ import Carbon.HIToolbox
 
     /// 測試的便簽會接走鍵盤，所以等人停手 8 秒才開始；中途有人真的按鍵就馬上結束，把鍵盤還回去
     static var mine = false
+    static var leave: () -> Void = {}
     static func quiet() async {
         for i in 0... { if CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) > 8 { break }; if i == 240 { print("✗ 一直有人在打字，這次不測"); fflush(stdout); exit(3) }; await wait(0.25) }
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in if !mine { print("✗ 有人在打字，測試停在這裡"); fflush(stdout); exit(3) }; return e }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in if !mine { leave(); print("✗ 有人在打字，測試停在這裡"); fflush(stdout); exit(3) }; return e }
     }
     static func key(_ w: NSWindow, _ c: UInt16, _ s: String, _ f: NSEvent.ModifierFlags = []) {
         mine = true; defer { mine = false }
@@ -32,7 +33,7 @@ import Carbon.HIToolbox
     }
     static func ring(_ p: Page, line: Int) -> NSPoint { p.convert(NSPoint(x: Page.inset.width + 7, y: Page.inset.height + (CGFloat(line) + 0.5) * p.row), to: nil) }
 
-    static func go() { setvbuf(stdout, nil, _IOLBF, 0); let s = ProcessInfo.processInfo.environment["STEP"] ?? ""; Task { await wait(0.6); if s == "look" { Pictures.look(); return done() }; if s == "film" { await Pictures.film(); return done() }; if s == "heavy" { await heavy(); return done() }; if s != "ime" { await quiet() }; if s == "1" { await one() } else if s == "2" { await two() } else if s == "show" { show() } else if s == "ime" { await ime() } } }
+    static func go() { setvbuf(stdout, nil, _IOLBF, 0); let s = ProcessInfo.processInfo.environment["STEP"] ?? ""; Task { await wait(0.6); if s == "look" { Pictures.look(); return done() }; if s == "film" { await Pictures.film(); return done() }; if s == "heavy" { await heavy(); return done() }; await quiet(); if s == "1" { await one() } else if s == "2" { await two() } else if s == "show" { show() } else if s == "ime" { await ime() } } }
 
     static func one() async {
         for x in Sheet.all { x.discard() }; Toast.hide(); for x in Store.notes { Store.erase(x) }; NSApp.deactivate(); await wait(0.5); let quiet = !NSApp.isActive, front = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
@@ -285,11 +286,11 @@ import Carbon.HIToolbox
     }
     /// 用真的拼音輸入法打字：會把輸入法切過去兩三秒，打完切回來
     static func ime() async {
-        let old = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+        let old = TISCopyCurrentKeyboardInputSource().takeRetainedValue(); leave = { TISSelectInputSource(old) }
         for id in ["com.apple.inputmethod.TCIM.Pinyin", "com.apple.inputmethod.SCIM.ITABC"] {
             guard let src = (TISCreateInputSourceList([kTISPropertyInputModeID: id] as CFDictionary, false)?.takeRetainedValue() as? [TISInputSource])?.first else { print("沒有 \(id)"); continue }
             let a = Sheet.fresh(), p = a.view.page; await wait(0.2); TISSelectInputSource(src); await wait(1.6); var saw = false
-            func press(_ c: Int) async { for d in [true, false] { let g = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(c), keyDown: d)!; g.flags = []; NSApp.sendEvent(NSEvent(cgEvent: g)!) }; await wait(0.09); if p.hasMarkedText() { saw = true } }
+            func press(_ c: Int) async { for d in [true, false] { let g = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(c), keyDown: d)!; g.flags = []; mine = true; NSApp.sendEvent(NSEvent(cgEvent: g)!); mine = false }; await wait(0.09); if p.hasMarkedText() { saw = true } }
             let k = ["m": kVK_ANSI_M, "a": kVK_ANSI_A, "i": kVK_ANSI_I, "n": kVK_ANSI_N, "u": kVK_ANSI_U, "k": kVK_ANSI_K, "f": kVK_ANSI_F, "e": kVK_ANSI_E]
             func type(_ s: String) async { for c in s { await press(k[String(c)]!) }; await press(kVK_Space); if p.hasMarkedText() { await press(kVK_Space) }; if p.hasMarkedText() { await press(kVK_Return) } }
             p.toggleList(nil); await type("mainiunai"); let one = p.string; await press(kVK_Return); await type("kafei"); await press(kVK_Return); await press(kVK_Return)

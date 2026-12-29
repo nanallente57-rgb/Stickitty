@@ -9,17 +9,19 @@ using System.Windows.Media;
 /// 原點在照片上緣的正中央，往上是正
 class Pin {
     class Part { public Geometry D; public double W; public string Ink; public bool Back, Edge, Wire; }
-    public static Pin[] All; Part[] parts; double tilt, low, high;
+    public static Pin[] All; Part[] parts; double tilt, low, high, rest; double[] flat;
     public static void Read(object l) {
-        All = ((IEnumerable)l).Cast<Dictionary<string, object>>().Select(p => new Pin { tilt = Convert.ToDouble(p["tilt"]), low = Convert.ToDouble(p["low"]), high = Convert.ToDouble(p["high"]),
+        All = ((IEnumerable)l).Cast<Dictionary<string, object>>().Select(p => new Pin { tilt = Convert.ToDouble(p["tilt"]), low = Convert.ToDouble(p["low"]), high = Convert.ToDouble(p["high"]), rest = Convert.ToDouble(p["rest"]), flat = ((IEnumerable)p["flat"]).Cast<object>().Select(Convert.ToDouble).ToArray(),
             parts = ((IEnumerable)p["parts"]).Cast<Dictionary<string, object>>().Select(q => new Part { D = Shape.Parse((string)q["d"]), W = Convert.ToDouble(q["w"]), Ink = (string)q["ink"], Back = q.ContainsKey("back"), Edge = q.ContainsKey("edge"), Wire = q.ContainsKey("wire") }).ToArray() }).ToArray();
     }
     static double Ease(double x) { double t = Math.Min(1, Math.Max(0, x)); return t * t * (3 - 2 * t); }
     /// 從拿下來（0）到釘好（1）的路上：先抬高到離開紙，再往下夾住。room 是照片上面還有多少空位
     public void Pose(double u, double room, out double y, out double a, out bool held) {
-        double top = Math.Max(0, room - high), up = Math.Max(9, -low - 3), rest = Math.Min(top, up), clear = Math.Min(top, Math.Max(up + 2, 1 - low)); held = u >= .4;
-        if (held) { y = clear * (1 - Ease((u - .4) / .6)); a = 0; } else { y = rest + (clear - rest) * Ease(u / .4); a = tilt * (1 - Ease(u / .4)); }
+        double lie = Math.Min(rest, Math.Max(0, room - flat[1] - flat[3])), clear = Math.Max(0, Math.Min(room - high, 1 - low)); held = u >= .4;
+        if (held) { y = clear * (1 - Ease((u - .4) / .6)); a = 0; } else { y = lie + (clear - lie) * Ease(u / .4); a = tilt * (1 - Ease(u / .4)); }
     }
+    /// 拿下來時佔的地方，往下是正
+    public Rect Loose(double room) { double y, a; bool held; Pose(0, room, out y, out a, out held); return new Rect(flat[0], -flat[1] - flat[3] - y, flat[2], flat[3]); }
     static Brush Ink(string n, Cat c) {
         if (n == "tint") return c.Collar; if (n == "fur") return c.Paper; if (n == "white") return Brushes.White; if (n == "gold") return gold; if (n == "steel") return steel; if (n == "ink") return ink;
         var k = c.CollarColor; Func<byte, byte> f = v => (byte)Math.Round(v * .78); return new SolidColorBrush(Color.FromRgb(f(k.R), f(k.G), f(k.B)));

@@ -44,6 +44,15 @@ import UniformTypeIdentifiers
     static let rim: CGFloat = 10, top: CGFloat = 34
     static func inner(_ f: CGRect) -> CGRect { CGRect(x: f.minX + rim, y: f.minY + top, width: f.width - rim * 2, height: f.height - rim - top) }
     static func outer(_ r: CGRect) -> CGRect { CGRect(x: r.minX - rim, y: r.minY - top, width: r.width + rim * 2, height: r.height + rim + top) }
+    /// 照片的形狀：右下角往裡面翹 f，從離角落 n 的地方慢慢彎進去
+    static func sheet(_ r: CGRect, _ k: CGFloat, _ f: CGFloat, _ n: CGFloat) -> CGPath {
+        let p = CGMutablePath(), x = r.maxX, y = r.maxY, t: CGFloat = 0.8, a = f * t * t, q = y - n + n * 0.55 * 2 * t * (1 - t) + (n - f) * t * t   // 彎的那一段是二次曲線，快到角落時換成圓角
+        p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addArc(tangent1End: CGPoint(x: x, y: r.minY), tangent2End: CGPoint(x: x, y: y), radius: k); p.addLine(to: CGPoint(x: x, y: y - n)); p.addQuadCurve(to: CGPoint(x: x - a, y: q), control: CGPoint(x: x, y: y - n + n * 0.55 * t))
+        p.addQuadCurve(to: CGPoint(x: x - (y - q), y: y - a), control: CGPoint(x: x - f, y: y - f)); p.addQuadCurve(to: CGPoint(x: x - n, y: y), control: CGPoint(x: x - n + n * 0.55 * t, y: y))
+        p.addArc(tangent1End: CGPoint(x: r.minX, y: y), tangent2End: CGPoint(x: r.minX, y: r.minY), radius: k); p.addArc(tangent1End: CGPoint(x: r.minX, y: r.minY), tangent2End: CGPoint(x: x, y: r.minY), radius: k); p.closeSubpath(); return p
+    }
+    /// 角落平常翹多少、滑過去翹多少
+    static let curl: (CGFloat, CGFloat) = (1.8, 3)
     /// 測試存圖時不等動畫
     static var still = false
     /// 影子往下。只有測試存圖時畫布是反的，才會改它
@@ -52,8 +61,8 @@ import UniformTypeIdentifiers
     static let edge: CGFloat = 2.5
     unowned let page: Page; var pic: Rules.Pic { didSet { if pic != oldValue { speak(); ease() } } }
     private var image: CGImage?, px = 0, over = false, floating = false
-    /// 釘好了幾成、摺角多大，還有正在動的計時器
-    private var held: CGFloat, crown: CGFloat = 0, corner: CGFloat = 9, tick: Timer?
+    /// 釘好了幾成、角落翹多少，還有正在動的計時器
+    private var held: CGFloat, crown: CGFloat = 0, corner = Photo.curl.0, tick: Timer?
     private var pin: Pin { Pin(rawValue: Rules.pin(pic.file))! }
     init(_ p: Page, _ c: Rules.Pic) { page = p; pic = c; held = c.line == nil ? 0 : 1; super.init(frame: .zero); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)); setAccessibilityElement(true); setAccessibilityRole(.image); speak() }
     required init?(coder: NSCoder) { nil }
@@ -67,20 +76,20 @@ import UniformTypeIdentifiers
     private var brow: CGFloat { body.minY + body.height * crown }
     /// 從那裡到便簽最上面還有多少，圖釘抬起來才不會被切掉
     private var room: CGFloat { max(0, min(Self.top, frame.minY + brow) - 2) }
-    private var paw: NSRect { let up = pin.pose(0, room: room).y * (1 - held); return NSRect(x: bounds.midX - 14, y: brow - 11 - up, width: 28, height: 24 + up) }
+    private var paw: NSRect { let f = pin.flat.offsetBy(dx: 0, dy: pin.pose(0, room: room).y); return pic.line != nil ? NSRect(x: bounds.midX - 14, y: brow - 11, width: 28, height: 24) : NSRect(x: bounds.midX + f.minX - 2, y: brow - f.maxY - 2, width: f.width + 4, height: f.height + 4) }
     private var cross: NSRect { NSRect(x: body.maxX - 10, y: body.minY - 8, width: 18, height: 18) }
     private var grip: NSRect { NSRect(x: body.maxX - 18, y: body.maxY - 18, width: 23, height: 23) }
 
     /// 收起來、藏起來時把圖放掉，不佔記憶體
     func sleep() { image = nil; px = 0 }
-    /// 圖釘上下、摺角大小都慢慢變
+    /// 圖釘上下、角落翹起都慢慢變
     private func ease() {
-        let to = (pic.line == nil ? CGFloat(0) : 1, over ? CGFloat(14) : 9); guard held != to.0 || corner != to.1 else { return }; needsDisplay = true
+        let to = (pic.line == nil ? CGFloat(0) : 1, over ? Self.curl.1 : Self.curl.0); guard held != to.0 || corner != to.1 else { return }; needsDisplay = true
         if Self.still || window?.isVisible != true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { tick?.invalidate(); tick = nil; (held, corner) = to; return }; guard tick == nil else { return }; var last = CACurrentMediaTime()
         let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in MainActor.assumeIsolated {
             guard let self else { return t.invalidate() }; let now = CACurrentMediaTime(), d = min(0.05, now - last); last = now; func go(_ a: CGFloat, _ b: CGFloat, _ s: CGFloat) -> CGFloat { a < b ? min(b, a + d * s) : max(b, a - d * s) }
-            self.held = go(self.held, self.pic.line == nil ? 0 : 1, 3.6); self.corner = go(self.corner, self.over ? 14 : 9, 40); self.needsDisplay = true
-            if self.held == (self.pic.line == nil ? 0 : 1), self.corner == (self.over ? 14 : 9) { t.invalidate(); self.tick = nil }
+            self.held = go(self.held, self.pic.line == nil ? 0 : 1, 3.6); self.corner = go(self.corner, self.over ? Self.curl.1 : Self.curl.0, 9); self.needsDisplay = true
+            if self.held == (self.pic.line == nil ? 0 : 1), self.corner == (self.over ? Self.curl.1 : Self.curl.0) { t.invalidate(); self.tick = nil }
         } }; RunLoop.main.add(t, forMode: .common); tick = t
     }
     private func load() {
@@ -94,12 +103,14 @@ import UniformTypeIdentifiers
         func paint() { if let image { c.interpolationQuality = .high; c.translateBy(x: b.minX, y: b.maxY); c.scaleBy(x: 1, y: -1); c.draw(image, in: CGRect(origin: .zero, size: b.size)) } }
         let sticker = pic.file.hasSuffix(".png"), f = corner, tint = page.cat.collar
         if sticker { cast(1.8, 4.5, 0.3, paint) } else {   // 去背的圖照它的形狀；其他的像一張沖好的照片：細白邊，上面釘住、下面微微翹起，所以影子在下半截比較重
-            let paper = Shape.loop([(b.minX, b.minY, 4), (b.maxX, b.minY, 4), (b.maxX, b.maxY - f, 1), (b.maxX - f, b.maxY, 1), (b.minX, b.maxY, 4)])
-            c.setFillColor(.white); cast(3, 6.5, 0.3) { c.addPath(round(CGRect(x: b.minX + 4, y: b.midY, width: b.width - 8 - f * 0.6, height: b.height / 2 - 1), 3)); c.fillPath() }; cast(0.8, 2.2, 0.24) { c.addPath(paper); c.fillPath() }
-            c.saveGState(); c.addPath(paper); c.clip(); c.saveGState(); c.addPath(round(line, 2)); c.clip(); paint(); c.restoreGState()
-            // 右下角微微摺起來，拉它就能改大小
-            let flap = Shape.loop([(b.maxX, b.maxY - f, 0.5), (b.maxX - f, b.maxY, 0.5), (b.maxX - f, b.maxY - f, f * 0.28)]); c.saveGState(); c.setShadow(offset: .zero, blur: 3.5, color: CGColor(gray: 0, alpha: 0.42)); c.addPath(flap); c.fillPath(); c.restoreGState()
-            c.addPath(flap); c.clip(); c.drawLinearGradient(CGGradient(colorsSpace: nil, colors: [CGColor(gray: 1, alpha: 1), CGColor(gray: 0.97, alpha: 1), CGColor(gray: 0.84, alpha: 1)] as CFArray, locations: [0, 0.55, 1])!, start: CGPoint(x: b.maxX - f, y: b.maxY - f), end: CGPoint(x: b.maxX - f / 2, y: b.maxY - f / 2), options: []); c.restoreGState()
+            let paper = Self.sheet(b, 4, f, 22), tip = CGPoint(x: b.maxX - f, y: b.maxY - f)
+            c.setFillColor(.white); cast(3, 6.5, 0.3) { c.addPath(round(CGRect(x: b.minX + 4, y: b.midY, width: b.width - 14, height: b.height / 2 - 1), 3)); c.fillPath() }
+            // 右下角像貼紙一樣微微翹起，底下露出一點影子
+            let under = CGMutablePath(); under.move(to: CGPoint(x: b.maxX, y: b.maxY - 18)); under.addArc(tangent1End: CGPoint(x: b.maxX, y: b.maxY), tangent2End: CGPoint(x: b.minX, y: b.maxY), radius: 5); under.addLine(to: CGPoint(x: b.maxX - 18, y: b.maxY)); under.addLine(to: CGPoint(x: b.maxX - 12, y: b.maxY - 12)); under.closeSubpath()
+            c.saveGState(); c.setShadow(offset: .zero, blur: 2, color: CGColor(gray: 0, alpha: 0.28)); c.addPath(under); c.setFillColor(CGColor(gray: 0.66, alpha: 1)); c.fillPath(); c.restoreGState()
+            c.setFillColor(.white); cast(0.8, 2.2, 0.24) { c.addPath(paper); c.fillPath() }
+            c.saveGState(); c.addPath(paper); c.clip(); c.saveGState(); c.addPath(Self.sheet(line, 2, f, 22 - Self.edge)); c.clip(); paint(); c.restoreGState()
+            c.drawLinearGradient(CGGradient(colorsSpace: nil, colors: [CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 0.06), CGColor(gray: 1, alpha: 0.3)] as CFArray, locations: [0, 0.5, 1])!, start: CGPoint(x: tip.x - 11, y: tip.y - 11), end: tip, options: []); c.restoreGState()
         }
         if held > 0 || over {   // 釘著：夾住、戳進去；沒釘：滑過去才看得到，整個浮在上面
             let q = pin.pose(held, room: room), high = 1 - held; c.saveGState(); c.translateBy(x: b.midX, y: brow - q.y); c.scaleBy(x: 1, y: -1); c.rotate(by: q.a)
@@ -110,8 +121,8 @@ import UniformTypeIdentifiers
         func shade(_ f: () -> Void) { c.saveGState(); c.setShadow(offset: CGSize(width: 0, height: Self.down), blur: 2, color: CGColor(gray: 0, alpha: 0.35)); c.beginTransparencyLayer(auxiliaryInfo: nil); f(); c.endTransparencyLayer(); c.restoreGState() }
         let x = CGPoint(x: cross.midX, y: cross.midY), o = CGRect(x: x.x - 7.5, y: x.y - 7.5, width: 15, height: 15); c.setLineCap(.round); c.setStrokeColor(tint); shade { c.setFillColor(.white); c.fillEllipse(in: o); c.setLineWidth(1.8); c.strokeEllipse(in: o.insetBy(dx: 0.9, dy: 0.9)) }
         for s in [CGFloat(-1), 1] { c.move(to: CGPoint(x: x.x - 2.2, y: x.y - 2.2 * s)); c.addLine(to: CGPoint(x: x.x + 2.2, y: x.y + 2.2 * s)) }; c.setLineWidth(1.6); c.strokePath()
-        guard sticker else { return }; let g = CGMutablePath()   // 去背的圖沒有角可以摺，把手是兩條斜線，描白邊
-        for d in [CGFloat(4.5), 9.5] { g.move(to: CGPoint(x: b.maxX - 4.5 - d, y: b.maxY - 4.5)); g.addLine(to: CGPoint(x: b.maxX - 4.5, y: b.maxY - 4.5 - d)) }
+        let g = CGMutablePath(), n = 4.5 + (sticker ? 0 : f)   // 拉右下角改大小：兩條斜線，描白邊
+        for d in [CGFloat(4.5), 9.5] { g.move(to: CGPoint(x: b.maxX - n - d, y: b.maxY - n)); g.addLine(to: CGPoint(x: b.maxX - n, y: b.maxY - n - d)) }
         shade { for (k, w) in [(CGColor.white, CGFloat(4)), (tint, 1.8)] { c.addPath(g); c.setStrokeColor(k); c.setLineWidth(w); c.strokePath() } }
     }
 
