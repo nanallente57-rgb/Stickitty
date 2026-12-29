@@ -6,52 +6,68 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Threading;
 
-/// 排成一隊的貓頭，和 mac/Sources/Lines.swift 同一套。打開來的那幾張位子留著，收起來就回到自己的位子
+/// 靠在一起的一群貓頭，和 mac/Sources/Lines.swift 同一套。打開來的那幾張位子留著，收起來就回到自己的位子
 class Team {
-    public static readonly List<Team> All = new List<Team>(); public readonly string Id; public readonly List<Sheet> Cats = new List<Sheet>(); public string Way { get; private set; } public double X { get; private set; } public double Y { get; private set; }
-    public Team(string way, double x, double y, string id = null) { Id = id ?? Guid.NewGuid().ToString(); Way = way; X = x; Y = y; All.Add(this); }
-    /// 打開時照存的位子排回來；只剩一隻的不算一隊
+    public static readonly List<Team> All = new List<Team>(); public readonly string Id; public readonly List<Sheet> Cats = new List<Sheet>(); public List<Cell> Cells { get; private set; } = new List<Cell>();
+    public double X { get; private set; } public double Y { get; private set; }   // 0,0 那一格的左上角
+    public Team(double x, double y, string id = null) { Id = id ?? Guid.NewGuid().ToString(); X = x; Y = y; All.Add(this); }
+    /// 打開時照存的位子排回來；只剩一隻的不算一群
     public static void Restore() {
         All.Clear(); foreach (var s in Sheet.All) s.Team = null;
         foreach (var g in Sheet.All.Where(s => s.Note.Line != null).GroupBy(s => s.Note.Line.Id).ToList()) {
-            var l = g.OrderBy(s => s.Note.Line.N).ThenBy(s => s.Note.Made).ToList(); if (l.Count < 2) { l[0].Note.Line = null; continue; }
-            var a = l[0].Note.Line; var q = new Team(a.Way, a.X - Rules.StepX(a.Way) * a.N, a.Y - Rules.StepY(a.Way) * a.N, g.Key); q.Join(l, 0); q.Inside(); q.Settle(-1, false); q.Save();
+            var l = g.OrderBy(s => s.Note.Made).ToList(); if (l.Count < 2) { l[0].Note.Line = null; continue; } var a = l[0].Note.Line; var c = l.Select(s => s.Note.Line.At).ToList(); if (!Rules.Clear(c)) c = Rules.Rows(l.Count, "column");
+            var q = new Team(a.X - a.At.C * Rules.Across, a.Y - a.At.R * Rules.Down, g.Key); q.Join(l, c); q.Inside(); q.Settle(null, null, false); q.Sort();
         }
     }
-    public Point At(int i) { return new Point(X + Rules.StepX(Way) * i, Y + Rules.StepY(Way) * i); }
-    public Point At(Sheet s) { return At(Math.Max(0, Cats.IndexOf(s))); }
-    public Group Group { get { return new Group { X = X, Y = Y, Count = Cats.Count, Way = Way }; } }
+    public Point At(Cell c) { return new Point(X + c.C * Rules.Across, Y + c.R * Rules.Down); }
+    public Cell Cell(Sheet s) { int i = Cats.IndexOf(s); return i < 0 ? new Cell(0, 0) : Cells[i]; }
+    public Point At(Sheet s) { return At(Cell(s)); }
+    public Group Group { get { return new Group { X = X, Y = Y, Cells = Cells }; } }
+    /// 是不是已經排成一排、一列
+    public bool Straight(string way) { return Cells.Select(c => way == "row" ? c.R : c.C).Distinct().Count() == 1; }
 
-    public void Join(IEnumerable<Sheet> l, int i) { l = l.ToList(); Cats.InsertRange(i, l); foreach (var s in l) s.Team = this; }
-    public void Move(string way, double x, double y) { Way = way; X = x; Y = y; }
-    /// 少了一隻，後面的往前補；只剩一隻就解散
-    public void Drop(Sheet s, bool now = true) { Cats.Remove(s); s.Team = null; s.Note.Line = null; if (now) Closed(); }
-    public void Closed() { Settle(); if (Cats.Count < 2) Scatter(); else Save(); }
+    public void Join(IList<Sheet> l, IList<Cell> c) { Cats.AddRange(l); Cells = Cells.Concat(c).ToList(); foreach (var s in l) s.Team = this; }
+    public void Set(IList<Cell> c) { Cells = c.ToList(); }
+    public void Move(double x, double y) { X = x; Y = y; }
+    public void Take(Sheet s, IList<Cell> c) { Cats.Remove(s); Cells = c.ToList(); s.Team = null; s.Note.Line = null; }
+    /// 併到別群去了
+    public void Gone() { Cats.Clear(); Cells = new List<Cell>(); All.Remove(this); }
+    static void Clear() { foreach (var q in All.ToList()) { foreach (var s in q.Cats) s.Team = null; q.Gone(); } }
+    /// 少了一隻，後面的往前補
+    public void Drop(Sheet s) { int i = Cats.IndexOf(s); if (i < 0) return; var p = At(Cells[i]); Take(s, Rules.Without(Cells, i)); Settle(null, p); Sort(); }
+    /// 沒有靠在一起的拆成幾群，只剩一隻的就不算；第一格移到 0,0，再存檔
+    public void Sort() {
+        var p = Rules.Parts(Cells); var c = Cells; var l = Cats.ToList(); if (p.Count > 1) { Cats.Clear(); Cells = new List<Cell>(); for (int n = 0; n < p.Count; n++) { var q = n == 0 ? this : new Team(X, Y); q.Join(p[n].Select(i => l[i]).ToList(), p[n].Select(i => c[i]).ToList()); if (n > 0) q.Sort(); } }
+        if (Cats.Count < 2) { Scatter(); return; } var o = new Cell(Cells.Min(x => x.C), Cells.Min(x => x.R)); var at = At(o); X = at.X; Y = at.Y; Cells = Cells.Select(x => x - o).ToList(); Save();
+    }
     void Scatter() { foreach (var s in Cats) { var p = At(s); s.Team = null; s.Note.Line = null; if (s.Note.Folded) { s.Note.X = p.X; s.Note.Y = p.Y; } Store.Save(s.Note); } Gone(); }
-    /// 併到別隊去了
-    public void Gone() { Cats.Clear(); All.Remove(this); }
-    static void Clear() { foreach (var q in All) { foreach (var s in q.Cats) s.Team = null; q.Cats.Clear(); } All.Clear(); }
-    /// 各就各位。hole：先讓出第幾個位子
-    public void Settle(int hole = -1, bool glide = true) { for (int i = 0; i < Cats.Count; i++) if (Cats[i].Note.Folded) { var p = At(hole >= 0 && i >= hole ? i + 1 : i); if (glide) Glide.To(Cats[i], p); else { Glide.Stop(Cats[i]); Cats[i].Put(p); } } }
+    /// 各就各位。to：先擠到這些格子；from：從哪裡開始擠，近的先動、遠的晚一點
+    public void Settle(IList<Cell> to = null, Point? from = null, bool glide = true) {
+        to = to ?? Cells; for (int i = 0; i < Cats.Count; i++) if (Cats[i].Note.Folded) { var p = At(to[i]); if (glide) Glide.To(Cats[i], p, from == null ? 0 : Math.Max(0, (p - from.Value).Length / Rules.Across - 1) * .035); else { Glide.Stop(Cats[i]); Cats[i].Put(p); } }
+    }
+    static string Say(double v) { return v.ToString("R", CultureInfo.InvariantCulture); }
     public void Save() {
-        for (int i = 0; i < Cats.Count; i++) { var n = Cats[i].Note; var p = At(i); n.Line = new Seat { Id = Id, N = i, Way = Way, X = p.X, Y = p.Y }; if (n.Folded) { n.X = p.X; n.Y = p.Y; } Store.Later(n); } Store.Flush();
-        string at = X.ToString("R", CultureInfo.InvariantCulture) + "," + Y.ToString("R", CultureInfo.InvariantCulture); if (Prefs.Get("lineAt", "") != at) Prefs.Set("lineAt", at); if (Prefs.Get("lineWay", "") != Way) Prefs.Set("lineWay", Way);
+        for (int i = 0; i < Cats.Count; i++) { var n = Cats[i].Note; var p = At(Cells[i]); n.Line = new Seat { Id = Id, At = Cells[i], X = p.X, Y = p.Y }; if (n.Folded) { n.X = p.X; n.Y = p.Y; } Store.Later(n); } Store.Flush();
+        string at = Say(X) + "," + Say(Y), shape = string.Join(";", Cats.Zip(Cells, (s, c) => s.Note.Id + " " + c.C + " " + c.R)); if (Prefs.Get("lineAt", "") != at) Prefs.Set("lineAt", at); if (Prefs.Get("lineShape", "") != shape) Prefs.Set("lineShape", shape);
     }
-    /// 點一隻，整隊都到前面來
+    /// 點一隻，整群都到前面來
     public void Raise(Sheet s) { foreach (var c in Cats) if (c != s && c.Note.Folded && c.Topmost == s.Topmost) Native.Behind(c, s); }
-    /// 橫排、直排互換
-    public void Turn() { Way = Way == "row" ? "column" : "row"; Inside(); Settle(); Save(); }
-    /// 整隊拉回螢幕裡
-    public void Inside() {
-        var v = Native.Area(At(0)); int n = Cats.Count - 1;
-        X = Math.Max(v.Left + 4, Math.Min(X, v.Right - Shape.HeadW - Rules.StepX(Way) * n - 4)); Y = Math.Max(v.Top + 4, Math.Min(Y, v.Bottom - Shape.HeadH - Rules.StepY(Way) * n - 4));
-    }
-    /// 從隊伍裡打開：放在隊伍旁邊，別的貓才點得到
+    /// 排成一排、一列
+    public void Lay(string way) { var o = Rules.Order(Cells); var l = o.Select(i => Cats[i]).ToList(); Cats.Clear(); Cats.AddRange(l); var p = new Point(X, Y); Cells = Rules.Rows(l.Count, way, Most(way, p), Back(way, p)); Inside(); Settle(); Sort(); }
+    static bool Back(string way, Point p) { var v = Native.Area(p); return way == "row" ? p.Y > v.Top + v.Height / 2 : p.X > v.Left + v.Width / 2; }
+    /// 這個螢幕一排（一列）最多放幾隻
+    static int Most(string way, Point p) { var v = Native.Area(p); return Math.Max(2, (int)(way == "row" ? (v.Width - 8) / Rules.Across : (v.Height - 8) / Rules.Down)); }
+    Rect Box { get { return new Rect(At(new Cell(Cells.Min(c => c.C), Cells.Min(c => c.R))), At(new Cell(Cells.Max(c => c.C), Cells.Max(c => c.R))) + new Vector(Shape.HeadW, Shape.HeadH)); } }
+    /// 整群拉回螢幕裡
+    public void Inside() { var b = Box; var v = Native.Area(b.TopLeft); X += Math.Max(v.Left + 4, Math.Min(b.X, v.Right - b.Width - 4)) - b.X; Y += Math.Max(v.Top + 4, Math.Min(b.Y, v.Bottom - b.Height - 4)) - b.Y; }
+    /// 打開其中一張：放在整群旁邊，別的貓才點得到
     public Point Beside(Sheet s) {
-        var p = At(s); var n = s.Note; var v = Native.Area(p); double x = p.X, y = p.Y;
-        if (Way == "column") { x = p.X + Shape.HeadW + 7; if (x + n.W > v.Right - 4) x = p.X - n.W - 7; } else { y = p.Y + Shape.HeadH + 5; if (y + n.H > v.Bottom - 4) y = p.Y - n.H - 5; }
+        var p = At(s); var n = s.Note; var b = Box; var v = Native.Area(p); double x = p.X, y = p.Y;
+        if (b.Width > b.Height * 1.3) { y = b.Bottom + 5; if (y + n.H > v.Bottom - 4) y = b.Top - n.H - 5; } else { x = b.Right + 7; if (x + n.W > v.Right - 4) x = b.Left - n.W - 7; }
         return new Point(Math.Max(v.Left, Math.Min(x, v.Right - n.W - 4)), Math.Max(v.Top, Math.Min(y, v.Bottom - n.H - 4)));
     }
+    /// 這一隻的哪一邊是空的：提示的小字放那裡才不會蓋到別隻
+    public bool Free(Sheet s, int c, int r) { return !Cells.Contains(Cell(s) + new Cell(c, r)); }
 
     // ── 一鍵全部收好 ──
 
@@ -61,19 +77,20 @@ class Team {
     static bool Lined(List<Sheet> l) { return l.Count > 0 && l.All(s => s.Note.Folded && (s.Team != null || l.Count == 1)); }
     /// 剛收好、還沒動過：再按一次就全部放回去
     public static bool CanPutBack { get { var l = Sheets; return before.Count > 0 && Lined(l) && l.All(s => before.ContainsKey(s.Note.Id)); } }
+    static bool Number(string s, out double v) { return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v); }
+    /// 上次的樣子：哪一隻在哪一格
+    static List<KeyValuePair<string, Cell>> Last() { var o = new List<KeyValuePair<string, Cell>>(); foreach (string x in Prefs.Get("lineShape", "").Split(';')) { var w = x.Split(' '); int c, r; if (w.Length == 3 && int.TryParse(w[1], out c) && int.TryParse(w[2], out r)) o.Add(new KeyValuePair<string, Cell>(w[0], new Cell(c, r))); } return o; }
     public static void Tidy() {
         if (Sheet.Hidden_) Sheet.HideAll(false); var l = Sheets; if (l.Count == 0) return; if (CanPutBack) { PutBack(); return; }
-        if (Lined(l) && All.Count < 2) { foreach (var s in l) s.Hello(0, 600); return; }   // 本來就排好了：大家眨個眼
+        // 有現成的一群就照牠們的樣子和位置，沒有就照上次的；第一次在右上角排成一列
+        var old = All.OrderByDescending(q => q.Cats.Count).FirstOrDefault(); string kind = Prefs.Get("lineAs", ""); bool last = kind != "row" && kind != "column"; var was = old != null ? old.Cats.Zip(old.Cells, (s, c) => new KeyValuePair<string, Cell>(s.Note.Id, c)).ToList() : Last();
+        Point? o = old != null ? new Point(old.X, old.Y) : (Point?)null; double ax, ay; var a = Prefs.Get("lineAt", "").Split(','); if (o == null && a.Length == 2 && Number(a[0], out ax) && Number(a[1], out ay)) { var z = Native.Area(new Point(ax, ay)); z.Inflate(8, 8); if (z.Contains(ax, ay)) o = new Point(ax, ay); }
+        var v = Native.Area(o ?? new Point()); var at = o ?? new Point(v.Right - Shape.HeadW - 14, v.Top + 14); var first = Rules.Order(was.Select(x => x.Value).ToList()).Select(i => was[i].Key).ToList(); var order = first.Select(i => l.FirstOrDefault(s => s.Note.Id == i)).Where(s => s != null).Concat(l.Where(s => !first.Contains(s.Note.Id))).ToList();
+        Func<string, List<Cell>> rows = w => Rules.Rows(order.Count, w, Most(w, at), Back(w, at)); var now = last && was.Count > 0 ? Rules.Again(order.Select(s => s.Note.Id).ToList(), was) : rows(kind == "row" ? "row" : "column");
+        if (last && (now.Max(c => c.C) - now.Min(c => c.C) + 1 > Most("row", at) || now.Max(c => c.R) - now.Min(c => c.R) + 1 > Most("column", at))) now = rows(now.Select(c => c.R).Distinct().Count() == 1 ? "row" : "column");
+        if (Lined(l) && All.Count < 2 && (order.Count < 2 || order.Zip(now, (s, c) => old != null && old.Cell(s).Equals(c)).All(x => x))) { foreach (var s in l) s.Hello(0, 600); return; }   // 本來就排好了：大家眨個眼
         foreach (var s in l) if (s.Team == null || !before.ContainsKey(s.Note.Id)) before[s.Note.Id] = new Before { Folded = s.Note.Folded, At = s.Team != null && s.Note.Folded ? s.Team.At(s) : s.Where, Line = s.Note.Line };
-        foreach (var s in l) if (!s.Note.Folded) s.Fold(); if (l.Count < 2) return;
-        // 有現成的隊伍就排到最長的那隊後面，沒有就排在上次的地方；第一次在右上角排成一列
-        var old = All.OrderByDescending(q => q.Cats.Count).FirstOrDefault(); string way = old != null ? old.Way : Prefs.Get("lineWay", "") == "row" ? "row" : "column"; var order = (old != null ? old.Cats : new List<Sheet>()).Concat(l.Where(s => s.Team == null || s.Team != old)).ToList();
-        Point? o = old != null ? new Point(old.X, old.Y) : (Point?)null; double ax, ay; var a = Prefs.Get("lineAt", "").Split(','); if (o == null && a.Length == 2 && double.TryParse(a[0], NumberStyles.Float, CultureInfo.InvariantCulture, out ax) && double.TryParse(a[1], NumberStyles.Float, CultureInfo.InvariantCulture, out ay)) { var r = Native.Area(new Point(ax, ay)); r.Inflate(8, 8); if (r.Contains(ax, ay)) o = new Point(ax, ay); }
-        var v = Native.Area(o ?? new Point()); var at = o ?? new Point(v.Right - Shape.HeadW - 14, v.Top + 14); bool row = way == "row"; int most = Math.Max(2, (int)((row ? v.Width : v.Height) - 8) / (int)(row ? Rules.Across : Rules.Down)); bool left = row ? at.Y > v.Top + v.Height / 2 : at.X > v.Left + v.Width / 2; Clear();
-        for (int i = 0, n = 0; i < order.Count; i += most, n += left ? -1 : 1) {   // 一隊排不下就排第二隊
-            var q = new Team(way, at.X + (row ? 0 : Rules.Across * n), at.Y + (row ? Rules.Down * n : 0)); q.Join(order.Skip(i).Take(most), 0); q.Inside(); q.Settle(); q.Save();
-        }
-        foreach (var q in All.ToList()) if (q.Cats.Count < 2) q.Scatter();
+        foreach (var s in l) if (!s.Note.Folded) s.Fold(); if (l.Count < 2) return; Clear(); var t = new Team(at.X, at.Y); t.Join(order, now); t.Inside(); t.Settle(); t.Sort();
     }
     static void PutBack() {
         var l = Sheets; var was = before; before = new Dictionary<string, Before>(); Clear();
@@ -82,42 +99,61 @@ class Team {
     }
 }
 
-/// 拖貓頭：平常拖一隻，整隊一起走；按住 Shift 只帶走那一隻。靠近別隻就吸過去
+/// 拖貓頭：平常拖一隻，整群一起走；按住 Shift 只帶走那一隻。靠近別隻就吸過去，靠到中間就把別隻擠開
 class Carry {
-    readonly Sheet lead; readonly Team team, from; readonly List<Team> teams; readonly List<Sheet> cats; readonly Point start; Spot spot;
+    readonly Sheet lead; readonly Team team, from; readonly List<Team> teams; readonly List<Sheet> cats; readonly Point start; readonly IList<Cell> mine;
+    /// 帶走一隻時：原本的格子（牠那格空著）、補上之後的格子
+    readonly List<Cell> hole, shut; readonly Cell seat; bool home;
+    Spot spot; Vector off; double since; Point aim; DispatcherTimer timer;
     public Carry(Sheet s, bool alone) {
-        lead = s; var q = s.Team; team = alone ? null : q; from = alone ? q : null; start = q == null ? s.Where : alone ? q.At(s) : new Point(q.X, q.Y); if (from != null) from.Drop(s, false);
-        teams = Team.All.Where(t => t != team).ToList(); cats = Sheet.All.Where(c => c != s && c.Team == null && c.Note.Folded && c.IsVisible).ToList(); To(0, 0); if (from != null && !Into(from)) from.Settle();
+        lead = s; var q = s.Team; team = alone ? null : q; from = alone ? q : null; start = q == null ? s.Where : alone ? q.At(s) : new Point(q.X, q.Y); mine = team != null ? team.Cells : new List<Cell> { new Cell(0, 0) };
+        if (from != null) { int i = from.Cats.IndexOf(s); seat = from.Cells[i]; hole = from.Cells.ToList(); hole.RemoveAt(i); shut = Rules.Without(from.Cells, i); from.Take(s, hole); home = true; }
+        teams = Team.All.Where(t => t != team).ToList(); cats = Sheet.All.Where(c => c != s && c.Team == null && c.Note.Folded && c.IsVisible).ToList();
+        foreach (var c in team != null ? team.Cats : new List<Sheet> { s }) Glide.Stop(c); aim = start; off = s.Where - (team != null ? team.At(s) : start); since = Glide.Now;
     }
-    bool Into(Team t) { return spot != null && spot.Group < teams.Count && teams[spot.Group] == t; }
+    List<Group> Near { get { return teams.Select(t => t.Group).Concat(cats.Select(c => new Group { X = c.Note.X, Y = c.Note.Y })).ToList(); } }
     /// x、y：滑鼠從按下去的地方走了多遠
     public void To(double x, double y) {
-        x += start.X; y += start.Y; var near = teams.Select(t => t.Group).Concat(cats.Select(c => new Group { X = c.Note.X, Y = c.Note.Y, Count = 1 })).ToList();
-        var now = Prefs.Get("lineUp", "1") == "1" ? Rules.Snap(new Group { X = x, Y = y, Count = team == null ? 1 : team.Cats.Count, Way = team?.Way }, near) : null;
-        if (now == null ? spot != null : !now.Same(spot)) {
-            if (spot != null && spot.Group < teams.Count && (now == null || now.Group != spot.Group)) teams[spot.Group].Settle();
-            if (now != null && now.Group < teams.Count) { var q = teams[now.Group]; q.Settle(now.At < q.Cats.Count && now.X == q.X && now.Y == q.Y ? now.At : -1); }   // 插進中間：後面的讓一格
-            spot = now;
+        var p = new Point(start.X + x, start.Y + y); bool back = from != null && Math.Sqrt(x * x + y * y) <= Rules.Reach;
+        if (from != null && back != home) { home = back; from.Set(back ? hole : shut); if (spot == null || !spot.Push || spot.Group >= teams.Count || teams[spot.Group] != from) from.Settle(null, start); }   // 走遠了，後面的才補上來
+        var near = Near; var now = Prefs.Get("lineUp", "1") == "1" && !back ? Rules.Snap(new Group { X = p.X, Y = p.Y, Cells = mine }, near) : null; var there = back ? start : now == null ? p : new Point(near[now.Group].X + now.At.C * Rules.Across, near[now.Group].Y + now.At.R * Rules.Down);
+        bool same = now == null ? spot == null : now.Same(spot);
+        if (!same) {
+            if (spot != null && spot.Push && (now == null || !now.Push || now.Group != spot.Group)) teams[spot.Group].Settle(null, aim);
+            if (now != null && now.Push) { var q = teams[now.Group]; q.Settle(now.Cells, there); for (int i = 0; i < q.Cats.Count; i++) if (!now.Cells[i].Equals(q.Cells[i])) q.Cats[i].Hello(0, 500); }   // 被擠的瞇一下眼
+            off = aim + Left - there; since = Glide.Now;   // 吸過去、拉開都是滑的
         }
-        if (spot != null) { x = spot.X + Rules.StepX(spot.Way) * spot.At; y = spot.Y + Rules.StepY(spot.Way) * spot.At; }
-        if (team != null) { team.Move(team.Way, x, y); team.Settle(-1, false); } else { Glide.Stop(lead); lead.Put(new Point(x, y)); }
+        spot = now; aim = there; Place();
+    }
+    /// 還差多少沒滑到
+    Vector Left { get { if (Glide.Still) return new Vector(); double t = Math.Min(1, (Glide.Now - since) / .13); return off * Math.Pow(1 - t, 3); } }
+    void Place() {
+        var e = Left; var p = aim + e; if (team != null) { team.Move(p.X, p.Y); team.Settle(null, null, false); } else lead.Put(p);
+        if (e.Length < .01) { if (timer != null) { timer.Stop(); timer = null; } } else if (timer == null) { timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(10) }; timer.Tick += delegate { Place(); }; timer.Start(); }
     }
     public void Done() {
+        if (timer != null) { timer.Stop(); timer = null; } if (team != null) team.Move(aim.X, aim.Y);
+        if (home && from != null) { from.Join(new[] { lead }, new[] { seat }); from.Settle(); from.Sort(); return; }
         if (spot != null) {
-            var movers = team != null ? team.Cats.ToList() : new List<Sheet> { lead }; Team q; if (spot.Group < teams.Count) q = teams[spot.Group]; else { q = new Team(spot.Way, spot.X, spot.Y); q.Join(new[] { cats[spot.Group - teams.Count] }, 0); }
-            if (team != null) team.Gone(); q.Join(movers, spot.At); q.Move(spot.Way, spot.X, spot.Y); q.Settle(); q.Save(); foreach (var s in q.Cats) if (s.Note.Folded) s.Hello(0, 600);   // 排好了，大家眨個眼
-        } else if (team != null) team.Save(); else lead.Keep();
-        if (from != null && (from.Cats.Count < 2 || !Into(from))) from.Closed();
+            Team q; var movers = team != null ? team.Cats.ToList() : new List<Sheet> { lead }; if (spot.Group < teams.Count) { q = teams[spot.Group]; q.Set(spot.Cells); } else { var g = Near[spot.Group]; q = new Team(g.X, g.Y); q.Join(new[] { cats[spot.Group - teams.Count] }, spot.Cells); }
+            var c = mine.Select(z => z + spot.At).ToList(); if (team != null) team.Gone(); q.Join(movers, c); q.Settle(); q.Sort(); foreach (var s in q.Cats.ToList()) if (s.Note.Folded) s.Hello(0, 600);   // 排好了，大家眨個眼
+        } else if (team != null) { team.Settle(); team.Save(); } else { Glide.To(lead, aim); lead.Note.X = aim.X; lead.Note.Y = aim.Y; Store.Save(lead.Note); }
+        if (from != null && from.Cats.Count > 0) from.Sort();
     }
 }
 
-/// 讓貓頭滑過去，不是跳過去；都到了就停，不會一直跑
+/// 讓貓頭滑過去，不是跳過去：像彈簧一樣，慢慢讓開、稍微過頭再回來。都到了就停，不會一直跑
 static class Glide {
-    class Trip { public Point A, B; public double T; } static readonly Dictionary<Sheet, Trip> going = new Dictionary<Sheet, Trip>(); static DispatcherTimer timer; static readonly Stopwatch clock = Stopwatch.StartNew();
-    public static void To(Sheet s, Point b) {
-        Trip g; if (going.TryGetValue(s, out g) && g.B == b) return; var a = s.Where; if (Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) < .5 || !s.IsVisible || !SystemParameters.ClientAreaAnimation) { Stop(s); s.Put(b); return; }
-        going[s] = new Trip { A = a, B = b, T = clock.Elapsed.TotalSeconds }; if (timer == null) { timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) }; timer.Tick += delegate { Step(); }; } timer.Start();
+    class Trip { public Point P, B; public Vector V; public double Go; } static readonly Dictionary<Sheet, Trip> going = new Dictionary<Sheet, Trip>(); static DispatcherTimer timer; static readonly Stopwatch clock = Stopwatch.StartNew(); static double last;
+    public static double Now { get { return clock.Elapsed.TotalSeconds; } } public static bool Still { get { return !SystemParameters.ClientAreaAnimation; } }
+    /// 半路改去別的地方，速度接著走，不會頓一下
+    public static void To(Sheet s, Point b, double wait = 0) {
+        Trip g; if (going.TryGetValue(s, out g)) { g.B = b; return; } var a = s.Where; if ((a - b).Length < .5 || !s.IsVisible || Still) { s.Put(b); return; }
+        going[s] = new Trip { P = a, B = b, Go = Now + Math.Min(wait, .2) }; if (timer == null) { timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(10) }; timer.Tick += delegate { Step(); }; } if (!timer.IsEnabled) { last = Now; timer.Start(); }
     }
     public static void Stop(Sheet s) { if (going.Remove(s) && going.Count == 0) timer.Stop(); }
-    static void Step() { double now = clock.Elapsed.TotalSeconds; foreach (var g in going.ToList()) { double t = Math.Min(1, (now - g.Value.T) / .17), e = 1 - Math.Pow(1 - t, 3); var a = g.Value.A; var b = g.Value.B; if (t >= 1) { Stop(g.Key); g.Key.Put(b); } else g.Key.Put(new Point(a.X + (b.X - a.X) * e, a.Y + (b.Y - a.Y) * e)); } }
+    static void Step() {
+        double t = Now, dt = Math.Min(.05, t - last); int n = Math.Max(1, (int)Math.Ceiling(dt / .004)); double h = dt / n; const double w = 17, z = .74; last = t;
+        foreach (var x in going.Where(x => x.Value.Go <= t).ToList()) { var g = x.Value; for (int i = 0; i < n; i++) { g.V += (-w * w * (g.P - g.B) - 2 * z * w * g.V) * h; g.P += g.V * h; } if ((g.P - g.B).Length < .4 && g.V.Length < 12) { Stop(x.Key); x.Key.Put(g.B); } else x.Key.Put(g.P); }
+    }
 }

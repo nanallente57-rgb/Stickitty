@@ -40,14 +40,14 @@ struct StatusView: View {
                 row(Sheet.hidden ? T("showAll") : T("hideAll"), Sheet.hidden ? "eye" : "eye.slash", Prefs.key(.hide)?.label) { Sheet.hideAll(!Sheet.hidden) }.disabled(Store.shown.isEmpty)
                 row(Line.canPutBack ? T("putBack") : T("lineUp"), Line.canPutBack ? "arrow.uturn.backward" : "square.stack.3d.down.right", Prefs.key(.line)?.label) { Line.tidy() }.disabled(Store.shown.isEmpty)
                 let l = Store.shown; StatusRow(title: T("find"), symbol: "magnifyingglass", hint: l.isEmpty ? nil : T("sheets", l.count), tint: cat.tint, turn: l.isEmpty ? nil : every) { every.toggle(); StatusPanel.shared.fit() }.disabled(l.isEmpty)
-                if every { ScrollView { VStack(spacing: 2) { ForEach(l, id: \.id) { n in let t = Rules.sum(n.text); StatusRow(title: t.title.isEmpty ? T("blank") : t.title, pic: Shape.icon(n.cat, 20), hint: t.left > 0 ? "\(t.left)" : nil, tint: cat.tint) { away(); Sheet.find(n) } } } }.frame(height: min(264, CGFloat(l.count) * 34)) }
+                if every { ScrollView { VStack(spacing: 2) { ForEach(l, id: \.id) { n in let t = Rules.sum(n.text); StatusRow(title: n.name, pic: Shape.icon(n.cat, 20), hint: t.left > 0 ? "\(t.left)" : nil, tint: cat.tint) { away(); Sheet.find(n) } } } }.frame(height: min(264, CGFloat(l.count) * 34)) }
             }
             Divider().padding(.horizontal, 7)
             VStack(spacing: 2) {
                 let b = Store.bin
                 StatusRow(title: T("bin"), symbol: "arrow.counterclockwise", hint: b.isEmpty ? nil : T("sheets", b.count), tint: cat.tint, turn: b.isEmpty ? nil : open) { open.toggle(); StatusPanel.shared.fit() }.disabled(b.isEmpty)
                 if open {
-                    ForEach(b.prefix(8), id: \.id) { n in StatusRow(title: Rules.sum(n.text).title, pic: Shape.icon(n.cat, 20), hint: n.gone!.formatted(.dateTime.month(.defaultDigits).day()), tint: cat.tint) { away(); Sheet.rescue(n) } }
+                    ForEach(b.prefix(8), id: \.id) { n in StatusRow(title: n.name, pic: Shape.icon(n.cat, 20), hint: n.gone!.formatted(.dateTime.month(.defaultDigits).day()), tint: cat.tint) { away(); Sheet.rescue(n) } }
                     StatusRow(title: T("empty"), symbol: "trash", tint: cat.tint) { away(); App.shared.clear() }
                 }
             }

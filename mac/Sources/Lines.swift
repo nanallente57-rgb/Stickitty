@@ -1,54 +1,77 @@
 import AppKit
 
-/// 排成一隊的貓頭。位置從左上角算，往下變大；打開來的那幾張位子留著，收起來就回到自己的位子
+/// 靠在一起的一群貓頭。位置從左上角算，往下變大；打開來的那幾張位子留著，收起來就回到自己的位子
 @MainActor final class Line {
     private(set) static var all: [Line] = []
-    let id: String; private(set) var cats: [Sheet] = []
-    private(set) var way: Rules.Way, x: Double, y: Double
+    let id: String; private(set) var cats: [Sheet] = [], cells: [Rules.Cell] = []
+    private(set) var x: Double, y: Double   // 0,0 那一格的左上角
 
-    init(_ w: Rules.Way, _ x: Double, _ y: Double, id: String = UUID().uuidString.lowercased()) { self.id = id; way = w; self.x = x; self.y = y; Self.all.append(self) }
-    /// 打開 App 時照存的位子排回來；只剩一隻的不算一隊
+    init(_ x: Double, _ y: Double, id: String = UUID().uuidString.lowercased()) { self.id = id; self.x = x; self.y = y; Self.all.append(self) }
+    /// 打開 App 時照存的位子排回來；只剩一隻的不算一群
     static func restore() {
         all = []; for s in Sheet.all { s.line = nil }
         for (id, l) in Dictionary(grouping: Sheet.all.filter { $0.note.line != nil }, by: { $0.note.line!.id }) {
-            let l = l.sorted { ($0.note.line!.seat, $0.note.made) < ($1.note.line!.seat, $1.note.made) }; guard l.count > 1 else { l[0].note.line = nil; continue }
-            let a = l[0].note.line!, s = Rules.step(a.way), q = Line(a.way, a.x - s.x * Double(a.seat), a.y - s.y * Double(a.seat), id: id); q.join(l, 0); q.inside(); q.settle(glide: false); q.save()
+            let l = l.sorted { $0.note.made < $1.note.made }, a = l[0].note.line!; guard l.count > 1 else { l[0].note.line = nil; continue }
+            var c = l.map { $0.note.line!.cell }; if !Rules.clear(c) { c = Rules.rows(l.count, .column) }
+            let q = Line(a.x - Double(a.col) * Rules.across, a.y - Double(a.row) * Rules.down, id: id); q.join(l, c); q.inside(); q.settle(glide: false); q.sort()
         }
     }
-    func point(_ i: Int) -> CGPoint { let s = Rules.step(way); return CGPoint(x: x + s.x * Double(i), y: y + s.y * Double(i)) }
-    func point(_ s: Sheet) -> CGPoint { point(cats.firstIndex { $0 === s } ?? 0) }
-    fileprivate var group: Rules.Group { .init(x: x, y: y, count: cats.count, way: way) }
+    func point(_ c: Rules.Cell) -> CGPoint { CGPoint(x: x + Double(c.c) * Rules.across, y: y + Double(c.r) * Rules.down) }
+    func cell(_ s: Sheet) -> Rules.Cell { cats.firstIndex { $0 === s }.map { cells[$0] } ?? .init(c: 0, r: 0) }
+    func point(_ s: Sheet) -> CGPoint { point(cell(s)) }
+    fileprivate var group: Rules.Group { .init(x: x, y: y, cells: cells) }
+    /// 是不是已經排成一排、一列
+    func straight(_ w: Rules.Way) -> Bool { Set(cells.map { w == .row ? $0.r : $0.c }).count == 1 }
 
-    fileprivate func join(_ l: [Sheet], _ i: Int) { cats.insert(contentsOf: l, at: i); for s in l { s.line = self } }
-    fileprivate func move(_ w: Rules.Way, _ x: Double, _ y: Double) { way = w; self.x = x; self.y = y }
-    /// 少了一隻，後面的往前補；只剩一隻就解散
-    func drop(_ s: Sheet, settle now: Bool = true) { cats.removeAll { $0 === s }; s.line = nil; s.note.line = nil; if now { closed() } }
-    fileprivate func closed() { settle(); if cats.count < 2 { scatter() } else { save() } }
-    fileprivate func scatter() { for s in cats { let p = point(s); s.line = nil; s.note.line = nil; if s.note.folded { s.note.x = p.x; s.note.y = p.y }; Store.save(s.note) }; cats = []; Self.all.removeAll { $0 === self } }
-    /// 各就各位。hole：先讓出第幾個位子
-    func settle(hole: Int? = nil, glide: Bool = true) { for (i, s) in cats.enumerated() where s.note.folded { let p = point(hole.map { i >= $0 } == true ? i + 1 : i); if glide { Glide.to(s, p) } else { Glide.stop(s); s.put(p) } } }
+    fileprivate func join(_ l: [Sheet], _ c: [Rules.Cell]) { cats += l; cells += c; for s in l { s.line = self } }
+    fileprivate func set(_ c: [Rules.Cell]) { cells = c }
+    fileprivate func move(_ p: CGPoint) { x = p.x; y = p.y }
+    fileprivate func take(_ s: Sheet, _ c: [Rules.Cell]) { cats.removeAll { $0 === s }; cells = c; s.line = nil; s.note.line = nil }
+    fileprivate func gone() { cats = []; cells = []; Self.all.removeAll { $0 === self } }
+    /// 少了一隻，後面的往前補
+    func drop(_ s: Sheet) { guard let i = cats.firstIndex(where: { $0 === s }) else { return }; let p = point(cells[i]); take(s, Rules.without(cells, i)); settle(from: p); sort() }
+    /// 沒有靠在一起的拆成幾群，只剩一隻的就不算；第一格移到 0,0，再存檔
+    func sort() {
+        let p = Rules.parts(cells), c = cells, l = cats; if p.count > 1 { cats = []; cells = []; for (n, q) in p.enumerated() { (n == 0 ? self : Line(x, y)).join(q.map { l[$0] }, q.map { c[$0] }); if n > 0 { Self.all.last!.sort() } } }
+        guard cats.count > 1 else { return scatter() }
+        let o = Rules.Cell(c: cells.map(\.c).min()!, r: cells.map(\.r).min()!), at = point(o); x = at.x; y = at.y; cells = cells.map { $0 - o }; save()
+    }
+    fileprivate func scatter() { for s in cats { let p = point(s); s.line = nil; s.note.line = nil; if s.note.folded { s.note.x = p.x; s.note.y = p.y }; Store.save(s.note) }; gone() }
+    /// 各就各位。to：先擠到這些格子；from：從哪裡開始擠，近的先動、遠的晚一點
+    func settle(_ to: [Rules.Cell]? = nil, from a: CGPoint? = nil, glide: Bool = true) {
+        for (s, c) in zip(cats, to ?? cells) where s.note.folded { let p = point(c); if glide { Glide.to(s, p, wait: a.map { max(0, hypot(p.x - $0.x, p.y - $0.y) / Rules.across - 1) * 0.035 } ?? 0) } else { Glide.stop(s); s.put(p) } }
+    }
     func save() {
-        for (i, s) in cats.enumerated() { let p = point(i); s.note.line = .init(id: id, seat: i, way: way, x: p.x, y: p.y); if s.note.folded { s.note.x = p.x; s.note.y = p.y }; Store.later(s.note) }; Store.flush()
-        Prefs.d.set([x, y], forKey: "lineAt"); Prefs.d.set(way.rawValue, forKey: "lineWay")
+        for (s, c) in zip(cats, cells) { let p = point(c); s.note.line = .init(id: id, col: c.c, row: c.r, x: p.x, y: p.y); if s.note.folded { s.note.x = p.x; s.note.y = p.y }; Store.later(s.note) }; Store.flush()
+        Prefs.d.set([x, y], forKey: "lineAt"); Prefs.d.set(zip(cats, cells).map { "\($0.note.id) \($1.c) \($1.r)" }, forKey: "lineShape")
     }
-    /// 點一隻，整隊都到前面來
+    /// 點一隻，整群都到前面來
     func raise(_ s: Sheet) { for c in cats where c !== s && c.note.folded { c.order(.below, relativeTo: s.windowNumber) } }
-    /// 橫排、直排互換
-    func turn() { way = way == .row ? .column : .row; inside(); settle(); save() }
-    /// 整隊拉回螢幕裡
-    func inside() {
-        let v = Sheet.room(point(0)), n = Double(cats.count - 1), s = Rules.step(way), h = Shape.headSize
-        x = max(v.minX + 4, min(x, v.maxX - h.width - s.x * n - 4)); y = max(v.minY + 4, min(y, v.maxY - h.height - s.y * n - 4))
+    /// 排成一排、一列
+    func lay(_ w: Rules.Way) { let o = Rules.order(cells); cats = o.map { cats[$0] }; cells = Rules.rows(cats.count, w, Self.most(w, CGPoint(x: x, y: y)), back: back(w)); inside(); settle(); sort() }
+    private func back(_ w: Rules.Way) -> Bool { Self.back(w, CGPoint(x: x, y: y)) }
+    private static func back(_ w: Rules.Way, _ p: CGPoint) -> Bool { let v = Sheet.room(p); return w == .row ? p.y > v.midY : p.x > v.midX }
+    /// 這個螢幕一排（一列）最多放幾隻
+    private static func most(_ w: Rules.Way, _ p: CGPoint) -> Int { let v = Sheet.room(p); return max(2, Int(w == .row ? (v.width - 8) / Rules.across : (v.height - 8) / Rules.down)) }
+    private var box: CGRect {
+        let c = cells.map(\.c), r = cells.map(\.r), a = point(.init(c: c.min() ?? 0, r: r.min() ?? 0)), b = point(.init(c: c.max() ?? 0, r: r.max() ?? 0)); return CGRect(x: a.x, y: a.y, width: b.x - a.x + Shape.headSize.width, height: b.y - a.y + Shape.headSize.height)
     }
-    /// 從隊伍裡打開：放在隊伍旁邊，別的貓才點得到
+    /// 整群拉回螢幕裡
+    func inside() { let b = box, v = Sheet.room(b.origin); x += max(v.minX + 4, min(b.minX, v.maxX - b.width - 4)) - b.minX; y += max(v.minY + 4, min(b.minY, v.maxY - b.height - 4)) - b.minY }
+    /// 打開其中一張：放在整群旁邊，別的貓才點得到
     func beside(_ s: Sheet) -> CGRect {
-        let p = point(s), n = s.note, h = Shape.headSize, v = Sheet.room(p); var q = p
-        if way == .column { q.x = p.x + h.width + 7; if q.x + n.w > v.maxX - 4 { q.x = p.x - n.w - 7 } } else { q.y = p.y + h.height + 5; if q.y + n.h > v.maxY - 4 { q.y = p.y - n.h - 5 } }
+        let p = point(s), n = s.note, b = box, v = Sheet.room(p); var q = p
+        if b.width > b.height * 1.3 { q.y = b.maxY + 5; if q.y + n.h > v.maxY - 4 { q.y = b.minY - n.h - 5 } } else { q.x = b.maxX + 7; if q.x + n.w > v.maxX - 4 { q.x = b.minX - n.w - 7 } }
         return CGRect(x: max(v.minX, min(q.x, v.maxX - n.w - 4)), y: max(v.minY, min(q.y, v.maxY - n.h - 4)), width: n.w, height: n.h)
     }
+    /// 這一隻的哪一邊是空的：提示的小字放那裡才不會蓋到別隻
+    func free(_ s: Sheet) -> [Edge] { let c = cell(s); return [(Edge.right, 1, 0), (.below, 0, 1), (.above, 0, -1), (.left, -1, 0)].filter { !cells.contains(c + .init(c: $0.1, r: $0.2)) }.map(\.0) }
+    enum Edge { case right, below, above, left }
 
     // MARK: 一鍵全部收好
 
+    /// 一鍵排隊排成什麼樣子：照上次、一排、一列
+    enum Kind: String, CaseIterable { case last = "", row, column }
     private struct Before { let folded: Bool, at: CGPoint, seat: Note.Seat? }
     private static var before: [String: Before] = [:]
     private static var sheets: [Sheet] { Store.shown.compactMap(Sheet.of) }
@@ -57,68 +80,87 @@ import AppKit
     static var canPutBack: Bool { !before.isEmpty && lined && sheets.allSatisfy { before[$0.note.id] != nil } }
     static func tidy() {
         if Sheet.hidden { Sheet.hideAll(false) }; let l = sheets; guard !l.isEmpty else { return }; if canPutBack { return putBack() }
-        if lined, all.count < 2 { for s in l { s.view.hello(0) }; return }   // 本來就排好了：大家眨個眼
+        // 有現成的一群就照牠們的樣子和位置，沒有就照上次的；第一次在右上角排成一列
+        let old = all.max { $0.cats.count < $1.cats.count }, kind = Kind(rawValue: Prefs.d.string(forKey: "lineAs") ?? "") ?? .last
+        let was = old.map { q in zip(q.cats, q.cells).map { ($0.note.id, $1) } } ?? (Prefs.d.stringArray(forKey: "lineShape") ?? []).compactMap { let w = $0.split(separator: " "); return w.count == 3 ? Int(w[1]).flatMap { c in Int(w[2]).map { (String(w[0]), Rules.Cell(c: c, r: $0)) } } : nil }
+        var o = old.map { CGPoint(x: $0.x, y: $0.y) }; if o == nil, let a = Prefs.d.array(forKey: "lineAt") as? [Double], a.count == 2, Sheet.onScreen(CGPoint(x: a[0], y: a[1])) { o = CGPoint(x: a[0], y: a[1]) }
+        let v = Sheet.room(o ?? .zero), at = o ?? CGPoint(x: v.maxX - Shape.headSize.width - 14, y: v.minY + 14), first = Rules.order(was.map(\.1)).map { was[$0].0 }, order = first.compactMap { i in l.first { $0.note.id == i } } + l.filter { !first.contains($0.note.id) }
+        func rows(_ w: Rules.Way) -> [Rules.Cell] { Rules.rows(order.count, w, most(w, at), back: back(w, at)) }
+        var new = kind == .last && !was.isEmpty ? Rules.again(order.map(\.note.id), was.map { (id: $0.0, at: $0.1) }) : rows(kind == .row ? .row : .column)
+        if kind == .last, (new.map(\.c).max()! - new.map(\.c).min()! + 1) > most(.row, at) || (new.map(\.r).max()! - new.map(\.r).min()! + 1) > most(.column, at) { new = rows(Set(new.map(\.r)).count == 1 ? .row : .column) }
+        if lined, all.count < 2, order.count < 2 || zip(order, new).allSatisfy({ old?.cell($0) == $1 }) { for s in l { s.view.hello(0) }; return }   // 本來就排好了：大家眨個眼
         for s in l where s.line == nil || before[s.note.id] == nil { before[s.note.id] = Before(folded: s.note.folded, at: s.line != nil && s.note.folded ? s.line!.point(s) : s.spot, seat: s.note.line) }
         for s in l where !s.note.folded { s.fold() }; guard l.count > 1 else { return }
-        // 有現成的隊伍就排到最長的那隊後面，沒有就排在上次的地方；第一次在右上角排成一列
-        let old = all.max { $0.cats.count < $1.cats.count }, way = old?.way ?? Rules.Way(rawValue: Prefs.d.string(forKey: "lineWay") ?? "") ?? .column, order = (old?.cats ?? []) + l.filter { $0.line == nil || $0.line !== old }
-        var o = old.map { CGPoint(x: $0.x, y: $0.y) }; if o == nil, let a = Prefs.d.array(forKey: "lineAt") as? [Double], a.count == 2, Sheet.onScreen(CGPoint(x: a[0], y: a[1])) { o = CGPoint(x: a[0], y: a[1]) }
-        let v = Sheet.room(o ?? .zero), h = Shape.headSize, s = Rules.step(way), at = o ?? CGPoint(x: v.maxX - h.width - 14, y: v.minY + 14), most = max(2, Int((way == .row ? v.width - 8 : v.height - 8) / (s.x + s.y))), side = Rules.step(way == .row ? .column : .row)
-        let left = way == .row ? at.y > v.midY : at.x > v.midX; for q in all { q.cats.forEach { $0.line = nil }; q.cats = [] }; all = []
-        for (n, i) in stride(from: 0, to: order.count, by: most).enumerated() {   // 一隊排不下就排第二隊
-            let k = Double(left ? -n : n), q = Line(way, at.x + side.x * k, at.y + side.y * k); q.join(Array(order[i..<min(order.count, i + most)]), 0); q.inside(); q.settle(); q.save()
-        }
-        for q in all where q.cats.count < 2 { q.scatter() }
+        for q in all { q.cats.forEach { $0.line = nil }; q.gone() }; let q = Line(at.x, at.y); q.join(order, new); q.inside(); q.settle(); q.sort()
     }
     private static func putBack() {
-        let l = sheets, was = before; before = [:]; for q in all { q.cats.forEach { $0.line = nil }; q.cats = [] }; all = []
+        let l = sheets, was = before; before = [:]; for q in all { q.cats.forEach { $0.line = nil }; q.gone() }
         for s in l { guard let b = was[s.note.id] else { continue }; s.note.line = b.seat; Glide.stop(s); if b.folded { s.note.x = b.at.x; s.note.y = b.at.y; Glide.to(s, b.at) } else { s.turn(false, CGRect(origin: b.at, size: CGSize(width: s.note.w, height: s.note.h))) }; Store.later(s.note) }
         restore(); Store.flush()
     }
 }
 
-/// 拖貓頭：平常拖一隻，整隊一起走；按住 Shift 只帶走那一隻。靠近別隻就吸過去
+/// 拖貓頭：平常拖一隻，整群一起走；按住 Shift 只帶走那一隻。靠近別隻就吸過去，靠到中間就把別隻擠開
 @MainActor final class Carry {
-    private let lead: Sheet, line: Line?, from: Line?, lines: [Line], cats: [Sheet], start: CGPoint
-    private var spot: Rules.Spot?
+    private let lead: Sheet, line: Line?, from: Line?, lines: [Line], cats: [Sheet], start: CGPoint, mine: [Rules.Cell]
+    /// 帶走一隻時：原本的格子（牠那格空著）、補上之後的格子
+    private var hole: [Rules.Cell] = [], shut: [Rules.Cell] = [], seat = Rules.Cell(c: 0, r: 0), home = false
+    private var spot: Rules.Spot?, off = CGPoint.zero, since = 0.0, aim = CGPoint.zero, timer: Timer?
     init(_ s: Sheet, alone: Bool) {
-        lead = s; let q = s.line; line = alone ? nil : q; from = alone ? q : nil; start = q.map { alone ? $0.point(s) : CGPoint(x: $0.x, y: $0.y) } ?? s.spot
-        from?.drop(s, settle: false); let mine = line; lines = Line.all.filter { $0 !== mine }; cats = Sheet.all.filter { $0 !== s && $0.line == nil && $0.note.folded && $0.isVisible }
-        to(.zero); if let from, spot.map({ $0.group >= lines.count || lines[$0.group] !== from }) ?? true { from.settle() }
+        lead = s; let q = s.line; line = alone ? nil : q; from = alone ? q : nil; start = q.map { alone ? $0.point(s) : CGPoint(x: $0.x, y: $0.y) } ?? s.spot; mine = line?.cells ?? [.init(c: 0, r: 0)]
+        if let from { let i = from.cats.firstIndex { $0 === s }!; seat = from.cells[i]; hole = from.cells; hole.remove(at: i); shut = Rules.without(from.cells, i); from.take(s, hole); home = true }
+        let l = line; lines = Line.all.filter { $0 !== l }; cats = Sheet.all.filter { $0 !== s && $0.line == nil && $0.note.folded && $0.isVisible }
+        for c in line?.cats ?? [s] { Glide.stop(c) }; aim = start; if s.spot != (line?.point(s) ?? start) { off = CGPoint(x: s.spot.x - (line?.point(s) ?? start).x, y: s.spot.y - (line?.point(s) ?? start).y); since = Glide.now }
     }
-    private var near: [Rules.Group] { lines.map(\.group) + cats.map { .init(x: $0.note.x, y: $0.note.y, count: 1, way: nil) } }
+    private var near: [Rules.Group] { lines.map(\.group) + cats.map { .init(x: $0.note.x, y: $0.note.y, cells: [.init(c: 0, r: 0)]) } }
     /// d：滑鼠從按下去的地方走了多遠
     func to(_ d: CGPoint) {
-        let p = CGPoint(x: start.x + d.x, y: start.y + d.y), new = Prefs.d.bool(forKey: "lineUp") ? Rules.snap(.init(x: p.x, y: p.y, count: line?.cats.count ?? 1, way: line?.way), near) : nil
+        let p = CGPoint(x: start.x + d.x, y: start.y + d.y), back = from != nil && hypot(d.x, d.y) <= Rules.reach
+        if let from, back != home { home = back; from.set(back ? hole : shut); if spot?.push != true || lines[spot!.group] !== from { from.settle(from: start) } }   // 走遠了，後面的才補上來
+        let new = Prefs.d.bool(forKey: "lineUp") && !back ? Rules.snap(.init(x: p.x, y: p.y, cells: mine), near) : nil
+        let there = back ? start : new.map { let g = near[$0.group]; return CGPoint(x: g.x + Double($0.at.c) * Rules.across, y: g.y + Double($0.at.r) * Rules.down) } ?? p
         if new != spot {
-            if let o = spot, o.group < lines.count, o.group != new?.group { lines[o.group].settle() }
-            if let n = new, n.group < lines.count { let q = lines[n.group]; q.settle(hole: n.at < q.cats.count && n.x == q.x && n.y == q.y ? n.at : nil) }   // 插進中間：後面的讓一格
-            spot = new
+            if let o = spot, o.push, new?.push != true || new?.group != o.group { lines[o.group].settle(from: aim) }
+            if let n = new, n.push { let q = lines[n.group]; q.settle(n.cells, from: there); for (i, s) in q.cats.enumerated() where n.cells[i] != q.cells[i] { s.view.hello(0) } }   // 被擠的瞇一下眼
         }
-        let at = spot.map { let s = Rules.step($0.way); return CGPoint(x: $0.x + s.x * Double($0.at), y: $0.y + s.y * Double($0.at)) } ?? p
-        if let line { line.move(line.way, at.x, at.y); line.settle(glide: false) } else { Glide.stop(lead); lead.put(at) }
+        if (new == nil) != (spot == nil) || new != nil && new != spot { let e = left; off = CGPoint(x: aim.x + e.x - there.x, y: aim.y + e.y - there.y); since = Glide.now }   // 吸過去、拉開都是滑的
+        spot = new; aim = there; place()
+    }
+    /// 還差多少沒滑到
+    private var left: CGPoint { let t = min(1, (Glide.now - since) / 0.13), k = pow(1 - t, 3); return Glide.still ? .zero : CGPoint(x: off.x * k, y: off.y * k) }
+    private func place() {
+        let e = left, p = CGPoint(x: aim.x + e.x, y: aim.y + e.y); if let line { line.move(p); line.settle(glide: false) } else { lead.put(p) }
+        if e == .zero { timer?.invalidate(); timer = nil } else if timer == nil { let t = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.place() } }; RunLoop.main.add(t, forMode: .common); timer = t }
     }
     func done() {
+        timer?.invalidate(); timer = nil; line?.move(aim)
+        if home, let from { from.join([lead], [seat]); from.settle(); return from.sort() }
         if let n = spot {
-            let q = n.group < lines.count ? lines[n.group] : Line(n.way, n.x, n.y), movers = line?.cats ?? [lead]; if n.group >= lines.count { q.join([cats[n.group - lines.count]], 0) }
-            line?.merged(); q.join(movers, n.at); q.move(n.way, n.x, n.y); q.settle(); q.save(); for s in q.cats where s.note.folded { s.view.hello(0) }   // 排好了，大家眨個眼
-        } else if let line { line.save() } else { lead.keep() }
-        if let from, from.cats.count < 2 || spot == nil || spot!.group >= lines.count || lines[spot!.group] !== from { from.closed() }
+            let q = n.group < lines.count ? lines[n.group] : Line(near[n.group].x, near[n.group].y), movers = line?.cats ?? [lead]; if n.group >= lines.count { q.join([cats[n.group - lines.count]], n.cells) } else { q.set(n.cells) }
+            line?.gone(); q.join(movers, mine.map { $0 + n.at }); q.settle(); q.sort(); for s in q.cats where s.note.folded { s.view.hello(0) }   // 排好了，大家眨個眼
+        } else if let line { line.settle(); line.save() } else { Glide.to(lead, aim); lead.note.x = aim.x; lead.note.y = aim.y; Store.save(lead.note) }
+        if let from, !from.cats.isEmpty { from.sort() }
     }
 }
-extension Line { fileprivate func merged() { cats = []; Self.all.removeAll { $0 === self } } }
 
-/// 讓貓頭滑過去，不是跳過去；都到了就停，不會一直跑
+/// 讓貓頭滑過去，不是跳過去：像彈簧一樣，慢慢讓開、稍微過頭再回來。都到了就停，不會一直跑
 @MainActor enum Glide {
-    private static var going: [ObjectIdentifier: (s: Sheet, a: CGPoint, b: CGPoint, t: TimeInterval)] = [:], timer: Timer?
-    static func to(_ s: Sheet, _ b: CGPoint) {
-        let k = ObjectIdentifier(s); if let g = going[k], g.b == b { return }; let a = s.spot; guard a != b else { return stop(s) }
-        guard s.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { stop(s); return s.put(b) }
-        going[k] = (s, a, b, ProcessInfo.processInfo.systemUptime); if timer == nil { let t = Timer(timeInterval: 1 / 60, repeats: true) { _ in MainActor.assumeIsolated { step() } }; RunLoop.main.add(t, forMode: .common); timer = t }
+    private struct One { let s: Sheet; var p: CGPoint, v = CGPoint.zero, b: CGPoint, go: Double }
+    private static var going: [ObjectIdentifier: One] = [:], timer: Timer?, last = 0.0
+    static var now: Double { ProcessInfo.processInfo.systemUptime }
+    static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// 半路改去別的地方，速度接著走，不會頓一下
+    static func to(_ s: Sheet, _ b: CGPoint, wait: Double = 0) {
+        let k = ObjectIdentifier(s); if var g = going[k] { if g.b != b { g.b = b; going[k] = g }; return }; let a = s.spot; guard a != b else { return }
+        guard s.isVisible, !still else { return s.put(b) }
+        going[k] = One(s: s, p: a, b: b, go: now + min(wait, 0.2)); if timer == nil { last = now; let t = Timer(timeInterval: 1 / 120, repeats: true) { _ in MainActor.assumeIsolated { step() } }; RunLoop.main.add(t, forMode: .common); timer = t }
     }
     static func stop(_ s: Sheet) { going[ObjectIdentifier(s)] = nil; if going.isEmpty { timer?.invalidate(); timer = nil } }
     private static func step() {
-        let now = ProcessInfo.processInfo.systemUptime
-        for (_, g) in going { let t = min(1, (now - g.t) / 0.17), e = 1 - pow(1 - t, 3); if t >= 1 { stop(g.s); g.s.put(g.b) } else { g.s.put(CGPoint(x: g.a.x + (g.b.x - g.a.x) * e, y: g.a.y + (g.b.y - g.a.y) * e)) } }
+        let t = now, dt = min(0.05, t - last), n = max(1, Int((dt / 0.004).rounded(.up))), h = dt / Double(n), w = 17.0, z = 0.74; last = t
+        for (k, g) in going where g.go <= t {
+            var g = g; for _ in 0..<n { g.v.x += (-w * w * (g.p.x - g.b.x) - 2 * z * w * g.v.x) * h; g.v.y += (-w * w * (g.p.y - g.b.y) - 2 * z * w * g.v.y) * h; g.p.x += g.v.x * h; g.p.y += g.v.y * h }
+            if hypot(g.p.x - g.b.x, g.p.y - g.b.y) < 0.4, hypot(g.v.x, g.v.y) < 12 { stop(g.s); g.s.put(g.b) } else { going[k] = g; g.s.put(g.p) }
+        }
     }
 }

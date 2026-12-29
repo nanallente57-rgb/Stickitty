@@ -3,16 +3,26 @@ import AppKit
 /// 一張便簽。一張一個 JSON 檔，格式寫在 shared/note-format.md，Windows 版讀寫同一種
 final class Note: Codable {
     var id = UUID().uuidString.lowercased(), text = "", cat = Cat.white
-    var styles: [Rules.Run] = [], font = "", size = Rules.normal   // 粗、斜、螢光筆、底線；整張的字體和大小
+    var styles: [Rules.Run] = [], font = "", size = Rules.normal   // 粗、斜、刪除線、螢光筆、底線；整張的字體和大小
+    var pictures: [Rules.Pic] = []            // 圖檔放在同一個資料夾
     var look = Look.card, lines = false       // 白底／整張毛色；有沒有虛線
     var alpha = 1.0, top = true, folded = false
     var x = 0.0, y = 0.0, w = 250.0, h = 218.0   // 左上角起算；收起來時 w、h 仍是打開的大小
-    var line: Seat?                           // 排在哪一隊的第幾個
+    var line: Seat?                           // 和哪幾隻靠在一起、在哪一格
     var made = Date(), changed = Date(), gone: Date?
     enum Look: String, Codable { case card, fur }
-    /// 隊伍裡的位子：id 是哪一隊，x、y 是這個位子的左上角
-    struct Seat: Codable, Equatable { var id: String, seat: Int, way: Rules.Way, x: Double, y: Double }
-    enum CodingKeys: String, CodingKey { case id, text, styles, font, size, cat, look, lines, alpha, top, folded, x, y, w, h, line, made, changed, gone }
+    /// 靠在一起的一群：id 是哪一群，col、row 是第幾格，x、y 是這一格的左上角
+    struct Seat: Codable, Equatable {
+        var id: String, col: Int, row: Int, x: Double, y: Double; var cell: Rules.Cell { .init(c: col, r: row) }
+        init(id: String, col: Int, row: Int, x: Double, y: Double) { self.id = id; self.col = col; self.row = row; self.x = x; self.y = y }
+        enum Keys: String, CodingKey { case id, col, row, x, y, seat, way }
+        /// 1.1 還沒公開時的試用版只有一排、一列：seat 是第幾個
+        init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: Keys.self); id = try c.decode(String.self, forKey: .id); x = try c.decode(Double.self, forKey: .x); y = try c.decode(Double.self, forKey: .y); func near(_ n: Int) -> Int { min(9999, max(-9999, n)) }
+            if let n = try c.decodeIfPresent(Int.self, forKey: .seat) { let r = try c.decode(Rules.Way.self, forKey: .way) == .row; col = r ? near(n) : 0; row = r ? 0 : near(n) } else { col = near(try c.decode(Int.self, forKey: .col)); row = near(try c.decode(Int.self, forKey: .row)) }
+        }
+    }
+    enum CodingKeys: String, CodingKey { case id, text, styles, pictures, font, size, cat, look, lines, alpha, top, folded, x, y, w, h, line, made, changed, gone }
     init() {}
     /// 少了哪一項就用預設值，舊檔案、Windows 版的檔案都讀得進來
     init(from d: Decoder) throws {
@@ -20,10 +30,12 @@ final class Note: Codable {
         func get<T: Decodable>(_ k: CodingKeys, _ v: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? v }
         cat = get(.cat, .white); look = get(.look, .card); lines = get(.lines, false); alpha = min(1, max(0.3, get(.alpha, 1))); top = get(.top, true); folded = get(.folded, false)
         x = get(.x, 0); y = get(.y, 0); w = get(.w, 250); h = get(.h, 218); made = get(.made, Date()); changed = get(.changed, Date()); gone = try? c.decodeIfPresent(Date.self, forKey: .gone)
-        styles = get(.styles, []); font = get(.font, ""); size = min(60, max(8, get(.size, Rules.normal))); line = (try? c.decodeIfPresent(Seat.self, forKey: .line)) ?? nil
+        styles = get(.styles, []); pictures = get(.pictures, []).filter { $0.file.hasPrefix(id + ".") && !$0.file.contains("/") && $0.w >= 1 && $0.h >= 1 && $0.w < 9999 && $0.h < 9999 }; font = get(.font, ""); size = min(60, max(8, get(.size, Rules.normal))); line = (try? c.decodeIfPresent(Seat.self, forKey: .line)) ?? nil
     }
     var face: Face { Face(rawValue: font) ?? .plain }
-    var empty: Bool { text.allSatisfy { $0.isWhitespace || $0 == "☐" || $0 == "☑" } }
+    /// 清單、提示裡叫什麼：第一行字；只有圖就叫圖片
+    @MainActor var name: String { let t = Rules.sum(text).title; return !t.isEmpty ? t : pictures.isEmpty ? T("blank") : T("picture") }
+    var empty: Bool { pictures.isEmpty && text.allSatisfy { $0.isWhitespace || $0 == "☐" || $0 == "☑" } }
 }
 
 @MainActor enum Store {
@@ -43,14 +55,24 @@ final class Note: Codable {
         let f = FileManager.default; for t in (try? f.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where t.pathExtension == "tmp" { tidy(t) }
         let l = (try? f.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         notes = l.filter { $0.pathExtension == "json" }.compactMap { u in (try? Data(contentsOf: u)).flatMap { try? `in`.decode(Note.self, from: $0) }.flatMap { $0.id + ".json" == u.lastPathComponent ? $0 : nil } }
-        sweep()
+        sweep(); stray()
     }
+    /// 沒有便簽在用的圖：便簽已經不在的，或拿掉超過一天的（剛拿掉的還能復原）。讀不懂的便簽，它的圖也不動
+    static func stray() {
+        let f = FileManager.default, l = (try? f.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [], used = Set(notes.flatMap { $0.pictures.map(\.file) }), known = Set(notes.map(\.id))
+        for u in l where ["jpg", "png"].contains(u.pathExtension) && !used.contains(u.lastPathComponent) {
+            let id = u.deletingPathExtension().deletingPathExtension().lastPathComponent; if known.contains(id) ? ((try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()).timeIntervalSinceNow < -86400 : !f.fileExists(atPath: folder.appending(path: id + ".json").path) { try? f.removeItem(at: u) }
+        }
+    }
+    /// 存一張圖
+    static func write(_ d: Data, _ name: String) -> Bool { do { try put(d, folder.appending(path: name)); return true } catch { trouble(error); return false } }
     /// 刪掉滿 30 天的，連檔案一起真的刪掉。打開 App、每天換日（睡著就等醒來）、打開選單時都會做，所以一直開著也會清
     static func sweep() { let old = Date().addingTimeInterval(-Double(Rules.daysInBin) * 86400); for n in bin where n.gone! < old { erase(n) } }
     static func has(_ n: Note) -> Bool { notes.contains { $0 === n } }
     static func add(_ n: Note) { notes.append(n); save(n) }
     /// 真的刪掉
-    static func erase(_ n: Note) { notes.removeAll { $0 === n }; waiting.remove(n.id); for u in [temp(file(n)), file(n)] { try? FileManager.default.removeItem(at: u) } }
+    static func erase(_ n: Note) { notes.removeAll { $0 === n }; waiting.remove(n.id); for u in [temp(file(n)), file(n)] + pictures(n) { try? FileManager.default.removeItem(at: u) } }
+    private static func pictures(_ n: Note) -> [URL] { ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent.hasPrefix(n.id + ".") && ["jpg", "png"].contains($0.pathExtension) } }
 
     private static func temp(_ u: URL) -> URL { u.appendingPathExtension("tmp") }
     /// 先寫到旁邊再換過去，寫到一半斷電也不會壞掉原本的

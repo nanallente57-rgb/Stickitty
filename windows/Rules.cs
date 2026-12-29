@@ -80,19 +80,19 @@ static class Rules {
 
     // ── 字的樣子 ──
 
-    /// 每個字的樣子收成一個數字：1 粗、2 斜、再來三個位元是螢光筆、再三個是底線（0 沒有，1 起是第幾種顏色）
-    public const int Bold = 1, Slant = 2; public static readonly string[] Marks = { "yellow", "pink", "green", "blue" }, Unders = { "red", "orange", "green", "blue" };
+    /// 每個字的樣子收成一個數字：1 粗、2 斜、再來三個位元是螢光筆、再三個是底線（0 沒有，1 起是第幾種顏色）、256 刪除線
+    public const int Bold = 1, Slant = 2, Struck = 256, Plain = 1 | 2 | 256; public static readonly string[] Marks = { "yellow", "pink", "green", "blue" }, Unders = { "red", "orange", "green", "blue" };
     public static int MarkOf(int k) { return k >> 2 & 7; } public static int UnderOf(int k) { return k >> 5 & 7; } public static int Marked(int k, int n) { return k & ~28 | n << 2; } public static int Undered(int k, int n) { return k & ~224 | n << 5; }
     /// 存檔時寫成字：「bold mark-yellow」。看不懂的字跳過
-    public static string Say(int k) { var l = new List<string>(); if ((k & Bold) != 0) l.Add("bold"); if ((k & Slant) != 0) l.Add("italic"); if (MarkOf(k) > 0) l.Add("mark-" + Marks[MarkOf(k) - 1]); if (UnderOf(k) > 0) l.Add("line-" + Unders[UnderOf(k) - 1]); return string.Join(" ", l); }
+    public static string Say(int k) { var l = new List<string>(); if ((k & Bold) != 0) l.Add("bold"); if ((k & Slant) != 0) l.Add("italic"); if ((k & Struck) != 0) l.Add("strike"); if (MarkOf(k) > 0) l.Add("mark-" + Marks[MarkOf(k) - 1]); if (UnderOf(k) > 0) l.Add("line-" + Unders[UnderOf(k) - 1]); return string.Join(" ", l); }
     public static int Hear(string s) {
-        int k = 0, n; foreach (string w in s.Split(' ')) if (w == "bold") k |= Bold; else if (w == "italic") k |= Slant; else if (w.StartsWith("mark-") && (n = Array.IndexOf(Marks, w.Substring(5))) >= 0) k = Marked(k, n + 1); else if (w.StartsWith("line-") && (n = Array.IndexOf(Unders, w.Substring(5))) >= 0) k = Undered(k, n + 1);
+        int k = 0, n; foreach (string w in s.Split(' ')) if (w == "bold") k |= Bold; else if (w == "italic") k |= Slant; else if (w == "strike") k |= Struck; else if (w.StartsWith("mark-") && (n = Array.IndexOf(Marks, w.Substring(5))) >= 0) k = Marked(k, n + 1); else if (w.StartsWith("line-") && (n = Array.IndexOf(Unders, w.Substring(5))) >= 0) k = Undered(k, n + 1);
         return k;
     }
     public static List<Run_> Runs(IList<int> l) { var o = new List<Run_>(); for (int i = 0; i < l.Count;) { int e = i + 1; while (e < l.Count && l[e] == l[i]) e++; if (l[i] != 0) o.Add(new Run_(i, e - i, Say(l[i]))); i = e; } return o; }
     /// 攤成一個字一個數字；檔案被改過、超出文字的部分不管
     public static int[] Looks(IEnumerable<Run_> r, int count) {
-        var l = new int[count]; foreach (var x in r) { int k = Hear(x.Look); for (long i = Math.Max(0, x.At), e = Math.Min(count, (long)x.At + x.Len); i < e; i++) l[i] = (l[i] | k) & 3 | (MarkOf(k) > 0 ? k : l[i]) & 28 | (UnderOf(k) > 0 ? k : l[i]) & 224; } return l;
+        var l = new int[count]; foreach (var x in r) { int k = Hear(x.Look); for (long i = Math.Max(0, x.At), e = Math.Min(count, (long)x.At + x.Len); i < e; i++) l[i] = (l[i] | k) & Plain | (MarkOf(k) > 0 ? k : l[i]) & 28 | (UnderOf(k) > 0 ? k : l[i]) & 224; } return l;
     }
     /// 一段字換成另一段之後，新的每個字是什麼樣子：只是加減圓圈的行照舊，其他用正在用的樣子
     public static List<int> Carry(string old, IList<int> looks, string now, int pen) {
@@ -111,28 +111,93 @@ static class Rules {
     /// 一行多高、字的底在哪、標題多大
     public static double Row(double s) { return Round(s * 1.5 + 5); } public static double Base(double s) { return Round(Row(s) - s * .5 - 1); } public static double Title(double s) { return Round(s * 8 / 7); }
 
+    // ── 圖片 ──
+
+    public const double PicGap = 8, PicLeast = 48;
+    /// 同一行下面的幾張圖：由左排到右，放不下就換下一層；每一層佔整數行，下面的字才會踩在虛線上
+    public static List<Point_> Flow(IList<Size_> z, double width, double row, out int rows) {
+        var at = new List<Point_>(); rows = 0;
+        for (int i = 0; i < z.Count;) {
+            int e = i; double x = 0, high = 0; while (e < z.Count && (e == i || x + z[e].W <= width)) { x += z[e].W + PicGap; high = Math.Max(high, z[e].H); e++; }
+            int n = (int)Math.Ceiling((high + PicGap) / row); x = 0; for (int k = i; k < e; k++) { at.Add(new Point_(x, rows * row + (n * row - high) / 2)); x += z[k].W + PicGap; } rows += n; i = e;
+        }
+        return at;
+    }
+    /// 改字之後，釘在第 line 行下面的圖該跟到第幾行。在一行的尾巴按 Enter，圖留在原地，新的一行在圖下面
+    public static int Follow(int line, string old, int at, int len, string with) {
+        int a = old.Take(at).Count(c => c == '\n'), b = a + old.Skip(at).Take(len).Count(c => c == '\n'), k = with.Count(c => c == '\n'); if (line < a) return line; if (line > b) return line + k - (b - a);
+        return with.StartsWith("\n", StringComparison.Ordinal) && LineEnd(old, at + len) == at + len && line == b ? a : a + k;
+    }
+
     // ── 貓頭排隊 ──
 
-    /// 橫的一排是 "row"、直的一列是 "column"。位置都從左上角算
+    /// 貓頭放在格子上，一隻一格，往右往下變大。位置都從左上角算
     public const double Across = 49, Down = 40, Reach = 16;
-    public static double StepX(string way) { return way == "row" ? Across : 0; } public static double StepY(string way) { return way == "row" ? 0 : Down; }
-    /// 拖著的那隻（或那隊，Count 隻）現在在 g 的位置，離誰夠近就吸過去；太遠回 null。只拖一隻的時候，可以插進隊伍中間
+    /// 橫的一排是 "row"、直的一列是 "column"
+    public static Cell Step(string way) { return way == "row" ? new Cell(1, 0) : new Cell(0, 1); }
+    static bool Touch(Cell a, Cell b) { return Math.Abs(a.C - b.C) + Math.Abs(a.R - b.R) == 1; }
+    /// 靠在一起的各算一塊；回傳每一塊有哪幾隻
+    public static List<List<int>> Parts(IList<Cell> l) {
+        var left = Enumerable.Range(0, l.Count).ToList(); var o = new List<List<int>>();
+        while (left.Count > 0) { var p = new List<int> { left[0] }; left.RemoveAt(0); for (int k = 0; k < p.Count; k++) { var n = left.Where(i => Touch(l[i], l[p[k]])).ToList(); p.AddRange(n); left.RemoveAll(n.Contains); } p.Sort(); o.Add(p); }
+        return o;
+    }
+    public static bool Whole(IList<Cell> l) { return Parts(l).Count < 2; }
+    public static bool Clear(IList<Cell> l) { return l.Distinct().Count() == l.Count; }
+    /// 由上而下、由左而右
+    public static List<int> Order(IList<Cell> l) { return Enumerable.Range(0, l.Count).OrderBy(i => l[i].R).ThenBy(i => l[i].C).ToList(); }
+    /// 拖著的那群現在在 g 的位置，離誰夠近就吸過去；太遠回 null。四面都能靠；同一排、同一列的可以插進中間，把後面的擠開
     public static Spot Snap(Group g, IList<Group> near) {
-        double best = double.MaxValue; Spot o = null;
-        for (int n = 0; n < near.Count; n++) foreach (string way in new[] { "row", "column" }) {
-            var t = near[n]; if ((t.Way ?? way) != way || (g.Way ?? way) != way) continue; double sx = StepX(way), sy = StepY(way); int k = n;
-            Action<int, double, double, bool> see = (at, x, y, inside) => { double a = g.X - x - sx * at, b = g.Y - y - sy * at, d = Math.Sqrt(a * a + b * b); if ((inside || d <= Reach) && d < best) { best = d; o = new Spot { Group = k, At = at, Way = way, X = x, Y = y }; } };
-            see(t.Count, t.X, t.Y, false); see(0, t.X - sx * g.Count, t.Y - sy * g.Count, false);
-            if (g.Count == 1 && t.Way != null) {   // 在隊伍裡面滑：離哪個位子最近就是哪個，其他的讓開
-                double along = way == "row" ? g.X - t.X : g.Y - t.Y, off = way == "row" ? g.Y - t.Y : g.X - t.X, one = sx + sy; if (Math.Abs(off) <= Reach && along >= -Reach && along <= one * t.Count) see(Math.Min(t.Count, Math.Max(0, (int)Round(along / one))), t.X, t.Y, true);
+        double best = double.MaxValue; Spot o = null; var m = g.Cells; Action<double, Spot> see = (d, s) => { if (d < best) { best = d; o = s; } };
+        for (int i = 0; i < near.Count; i++) {
+            var t = near[i]; double dx = (g.X - t.X) / Across, dy = (g.Y - t.Y) / Down; if (!(Math.Abs(dx) < 1000 && Math.Abs(dy) < 1000)) continue;
+            var at = new Cell((int)Round(dx), (int)Round(dy)); var put = m.Select(c => c + at).ToList(); double far = Far((dx - at.C) * Across, (dy - at.R) * Down);
+            if (far <= Reach && !put.Any(t.Cells.Contains) && put.Any(a => t.Cells.Any(b => Touch(a, b)))) see(far, new Spot { Group = i, At = at, Cells = t.Cells });
+            foreach (string w in new[] { "row", "column" }) {   // 插隊：拖著的那群正好疊在兩隻中間
+                var step = Step(w); bool row = w == "row"; var l = m.OrderBy(c => c.C).ThenBy(c => c.R).ToList(); if (!l.Zip(l.Skip(1), (a, b) => (b - a).Equals(step)).All(x => x)) continue; double half = l.Count / 2.0;
+                foreach (var c in t.Cells.Where(c => t.Cells.Contains(c + step))) {
+                    var q = c + step - l[0]; double x = (dx - q.C + (row ? half : 0)) * Across, y = (dy - q.R + (row ? 0 : half)) * Down; if (!(row ? Math.Abs(x) <= Across / 2 && Math.Abs(y) <= 14 : Math.Abs(y) <= Down / 2 && Math.Abs(x) <= 14)) continue;
+                    var into = m.Select(z => z + q).ToList(); var now = Pushed(t.Cells, into, w); if (Whole(now.Concat(into).ToList())) see(row ? Far(x / 2, y) : Far(x, y / 2), new Spot { Group = i, At = q, Cells = now, Push = true });
+                }
             }
         }
         return o;
     }
+    static double Far(double x, double y) { return Math.Sqrt(x * x + y * y); }
+    /// 有貓插進來：擋到的往右（或往下）讓，讓的時候又擠到後面的
+    static List<Cell> Pushed(IList<Cell> l, IList<Cell> put, string w) {
+        var o = l.ToList(); var there = new HashSet<Cell>(put); foreach (int i in Enumerable.Range(0, l.Count).OrderBy(i => w == "row" ? l[i].C : l[i].R)) { while (there.Contains(o[i])) o[i] = o[i] + Step(w); if (!o[i].Equals(l[i])) there.Add(o[i]); } return o;
+    }
+    /// 帶走第 i 隻：同一排後面的往前補；後面沒有就換下面的往上補。補了反而會散掉的話，整塊一起靠過來；都不行就留著空位
+    public static List<Cell> Without(IList<Cell> l, int i) {
+        var p = l[i]; var rest = l.ToList(); rest.RemoveAt(i);
+        foreach (var s in new[] { Step("row"), Step("column") }) {
+            var run = new HashSet<Cell>(); for (var q = p + s; rest.Contains(q); q = q + s) run.Add(q); var now = rest.Select(c => run.Contains(c) ? c - s : c).ToList(); if (run.Count > 0 && Clear(now) && Whole(now)) return now;
+            var b = Parts(rest); if (b.Count == 2) { now = rest.Select((c, k) => b[1].Contains(k) ? c - s : c).ToList(); if (Clear(now) && Whole(now)) return now; }
+        }
+        return rest;
+    }
+    /// 排成一排（一列）；一排放 most 隻，排不下就再來一排。back：往左（往上）加
+    public static List<Cell> Rows(int n, string way, int most = int.MaxValue, bool back = false) { return Enumerable.Range(0, n).Select(i => { int a = i % most, b = i / most * (back ? -1 : 1); return way == "row" ? new Cell(a, b) : new Cell(b, a); }).ToList(); }
+    /// 照上次的樣子：上次就在的回自己那格，新來的補空位，再有多的接在後面
+    public static List<Cell> Again(IList<string> ids, IList<KeyValuePair<string, Cell>> was) {
+        var o = new Dictionary<string, Cell>(); foreach (var x in was) if (ids.Contains(x.Key)) o[x.Key] = x.Value; var cells = was.Select(x => x.Value).ToList();
+        var old = Order(cells).Select(i => was[i]).ToList(); var free = new Queue<Cell>(old.Where(x => !ids.Contains(x.Key)).Select(x => x.Value));
+        foreach (string x in ids) {
+            if (o.ContainsKey(x)) continue; if (free.Count > 0) { o[x] = free.Dequeue(); continue; } var v = o.Values.ToList(); if (v.Count == 0) { o[x] = new Cell(0, 0); continue; }
+            int low = v.Max(c => c.R), wide = v.Max(c => c.C); var last = v.Where(c => c.R == low).Select(c => c.C).ToList(); bool one = v.Count > 1 && v.Select(c => c.C).Distinct().Count() == 1;
+            o[x] = !one && (v.Select(c => c.R).Distinct().Count() == 1 || last.Max() < wide) ? new Cell(last.Max() + 1, low) : new Cell(last.Min(), low + 1);
+        }
+        var l = ids.Select(x => o[x]).ToList(); if (Clear(l) && Whole(l)) return l; var some = old.Take(ids.Count).Select(x => x.Value).ToList(); if (some.Count == ids.Count && Whole(some) && Clear(some)) return some;
+        return Rows(ids.Count, cells.Select(c => c.R).Distinct().Count() > cells.Select(c => c.C).Distinct().Count() ? "column" : "row");
+    }
 }
+struct Size_ { public double W, H; public Size_(double w, double h) { W = w; H = h; } } struct Point_ { public double X, Y; public Point_(double x, double y) { X = x; Y = y; } }
+/// 第幾格：C 往右、R 往下
+struct Cell { public int C, R; public Cell(int c, int r) { C = c; R = r; } public static Cell operator +(Cell a, Cell b) { return new Cell(a.C + b.C, a.R + b.R); } public static Cell operator -(Cell a, Cell b) { return new Cell(a.C - b.C, a.R - b.R); } }
 /// 一段連在一起、樣子一樣的字
 class Run_ { public int At, Len; public string Look; public Run_(int at, int len, string look) { At = at; Len = len; Look = look; } }
-/// 可以靠上去的：一隻（Way 是 null），或排好的一隊
-struct Group { public double X, Y; public int Count; public string Way; }
-/// 靠上去之後：靠在第幾個、排在第幾位、整隊從哪裡開始
-class Spot { public int Group, At; public string Way; public double X, Y; public bool Same(Spot o) { return o != null && o.Group == Group && o.At == At && o.Way == Way && o.X == X && o.Y == Y; } }
+/// 一群貓頭（一隻也算）：0,0 那一格的左上角在 X、Y
+class Group { public double X, Y; public IList<Cell> Cells = new[] { new Cell(0, 0) }; }
+/// 靠上去之後：靠在第幾群、拖著的那群的 0,0 在哪一格、原本那群各自該在哪一格（Push：有貓插進來，被擠開了）
+class Spot { public int Group; public Cell At; public IList<Cell> Cells; public bool Push; public bool Same(Spot o) { return o != null && o.Group == Group && o.At.Equals(At) && o.Push == Push && o.Cells.SequenceEqual(Cells); } }

@@ -2,7 +2,7 @@
 # zsh build.sh            → build.noindex/Stickitty.app
 # zsh build.sh --install  → 再裝到 /Applications（要先結束 Stickitty）
 # SELFTEST=1 zsh build.sh → 測試版（build.test.noindex），便簽另外放，會自己操作自己；正式版不含這段
-# App 開了沙盒，沒有網路也沒有檔案權限：便簽只在它自己的資料夾裡
+# App 開了沙盒，沒有網路；只讀得到自己拖進來、挑給它的圖片，便簽只在它自己的資料夾裡
 set -euo pipefail
 HERE=${0:A:h}; cd "$HERE"
 SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk; [[ -d $SDK ]] || SDK=$(xcrun --sdk macosx --show-sdk-path)

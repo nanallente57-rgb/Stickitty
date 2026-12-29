@@ -49,15 +49,14 @@ struct SettingsView: View {
             line(T("icon")) { Picker("", selection: $panel) { Text(T("menu")).tag(false); Text(T("panel")).tag(true) }.pickerStyle(.radioGroup).horizontalRadioGroupLayout().labelsHidden().onChange(of: panel) { App.shared.face() } }
             line(T("newCat")) { Picker("", selection: $cat) { Text(T("eachTime")).tag(""); Divider(); ForEach(Cat.allCases, id: \.self) { c in Label { Text(c.name) } icon: { Image(nsImage: Shape.icon(c, 18)) }.tag(c.rawValue) } }.labelsHidden().fixedSize() }
             line(T("words")) {
-                HStack(spacing: 10) {
-                    Picker("", selection: $font) { ForEach(Face.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) } }.labelsHidden().fixedSize().onChange(of: font) { for s in Sheet.all { s.type(Face(rawValue: font) ?? .plain) } }
-                    Sizes(cat: Cat(rawValue: cat) ?? Prefs.face, on: size) { z in size = z; for s in Sheet.all { s.type(size: z) } }
-                }
+                let c = Cat(rawValue: cat) ?? Prefs.face; Faces(cat: c, on: Face(rawValue: font) ?? .plain) { f in font = f.rawValue; for s in Sheet.all { s.type(f) } }.padding(.leading, -2.5)
+                Sizes(cat: c, on: size) { z in size = z; for s in Sheet.all { s.type(size: z) } }
                 Text(T("wordsSay")).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             line(T("heads")) {
                 Toggle(T("snap"), isOn: $lineUp)
                 Text(T("snapSay", "⇧")).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(T("lineUpAs")).padding(.top, 2); Ways(cat: Cat(rawValue: cat) ?? Prefs.face).padding(.leading, -2.5)
             }
             line(T("keys")) { ForEach(Act.allCases) { KeyRow(act: $0, tint: Prefs.face.tint) } }
             line("Language") { Picker("", selection: $lang) { Text("System").tag(""); Divider(); ForEach([Lang.en, .tw, .cn, .ja], id: \.rawValue) { Text($0.name).tag($0.rawValue) } }.labelsHidden().fixedSize().onChange(of: lang) { DispatchQueue.main.async { App.shared.speak() } } }

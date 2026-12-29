@@ -91,6 +91,10 @@ enum Shape {
         CATransaction.commit()
     }
 
+    /// 小貓頭的影子，顏色由畫面決定
+    static func shade(_ side: CGFloat) -> NSImage {
+        let i = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in guard let c = NSGraphicsContext.current?.cgContext else { return false }; let k = (side - 1) / 90; c.addPath(head(at: CGPoint(x: 0.5, y: side / 2 + 8 * k), k)); c.setFillColor(.black); c.fillPath(); return true }; i.isTemplate = true; return i
+    }
     /// 選單和提示裡的小貓頭
     static func icon(_ cat: Cat, _ side: CGFloat) -> NSImage {
         NSImage(size: NSSize(width: side, height: side), flipped: false) { r in

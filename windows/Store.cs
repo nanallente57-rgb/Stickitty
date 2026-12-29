@@ -14,13 +14,16 @@ using System.Windows.Threading;
 class Note {
     public string Id = Guid.NewGuid().ToString(), Text = "", CatId = "white", Look = "card"; public bool Lines, Top = true, Folded;
     public double Alpha = 1, X, Y, W = 250, H = 218; public DateTime Made = DateTime.UtcNow, Changed = DateTime.UtcNow; public DateTime? Gone;
-    public List<Run_> Styles = new List<Run_>(); public string Font = ""; public double Size = Rules.Normal; public Seat Line;   // 粗、斜、螢光筆、底線；整張的字體和大小；排在哪一隊
+    public List<Run_> Styles = new List<Run_>(); public string Font = ""; public double Size = Rules.Normal; public List<Pic> Pictures = new List<Pic>(); public Seat Line;   // 粗、斜、刪除線、螢光筆、底線；整張的字體和大小；圖片（圖檔放在同一個資料夾）；和哪幾隻靠在一起
     public bool Fur { get { return Look == "fur"; } } public Cat Cat { get { return Cat.Of(CatId); } }
-    public bool Empty { get { return Text.All(c => char.IsWhiteSpace(c) || Rules.IsMark(c)); } }
+    /// 清單、提示裡叫什麼：第一行字；只有圖就叫圖片
+    public string Name { get { string t; int a, b; Rules.Sum(Text, out t, out a, out b); return t != "" ? t : Pictures.Count == 0 ? T("blank") : T("picture"); } }
+    public bool Empty { get { return Pictures.Count == 0 && Text.All(c => char.IsWhiteSpace(c) || Rules.IsMark(c)); } }
     static string When(DateTime d) { return d.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture); }
     public string Json() {
         var d = new Dictionary<string, object> { { "id", Id }, { "text", Text }, { "cat", CatId }, { "look", Look }, { "lines", Lines }, { "alpha", Alpha }, { "top", Top }, { "folded", Folded }, { "x", X }, { "y", Y }, { "w", W }, { "h", H }, { "made", When(Made) }, { "changed", When(Changed) } };
-        d["styles"] = Styles.Select(r => new Dictionary<string, object> { { "at", r.At }, { "len", r.Len }, { "as", r.Look } }).ToArray(); d["font"] = Font; d["size"] = Size; if (Line != null) d["line"] = new Dictionary<string, object> { { "id", Line.Id }, { "seat", Line.N }, { "way", Line.Way }, { "x", Line.X }, { "y", Line.Y } };
+        d["styles"] = Styles.Select(r => new Dictionary<string, object> { { "at", r.At }, { "len", r.Len }, { "as", r.Look } }).ToArray(); d["font"] = Font; d["size"] = Size; if (Line != null) d["line"] = new Dictionary<string, object> { { "id", Line.Id }, { "col", Line.At.C }, { "row", Line.At.R }, { "x", Line.X }, { "y", Line.Y } };
+        d["pictures"] = Pictures.Select(p => { var o = new Dictionary<string, object> { { "file", p.File }, { "w", p.W }, { "h", p.H }, { "x", p.X }, { "y", p.Y } }; if (p.Line != null) o["under"] = p.Line.Value; return o; }).ToArray();
         if (Gone != null) d["gone"] = When(Gone.Value); return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(d);
     }
     public static Note From(string s) {
@@ -31,13 +34,21 @@ class Note {
         n.X = num("x", 0); n.Y = num("y", 0); n.W = num("w", 250); n.H = num("h", 218); n.Made = when("made", n.Made); n.Changed = when("changed", n.Changed); if (d.ContainsKey("gone") && d["gone"] != null) n.Gone = when("gone", DateTime.UtcNow);
         n.Font = get("font", "") as string ?? ""; n.Size = Math.Min(60, Math.Max(8, num("size", Rules.Normal)));
         try { n.Styles = ((IEnumerable)get("styles", new object[0])).Cast<Dictionary<string, object>>().Select(x => new Run_(Convert.ToInt32(x["at"]), Convert.ToInt32(x["len"]), (string)x["as"])).ToList(); } catch { }
-        try { var x = get("line", null) as Dictionary<string, object>; if (x != null && ((string)x["way"] == "row" || (string)x["way"] == "column")) n.Line = new Seat { Id = (string)x["id"], N = Convert.ToInt32(x["seat"]), Way = (string)x["way"], X = Convert.ToDouble(x["x"], CultureInfo.InvariantCulture), Y = Convert.ToDouble(x["y"], CultureInfo.InvariantCulture) }; } catch { }
+        Func<object, double> real = v => Convert.ToDouble(v, CultureInfo.InvariantCulture); Func<object, int> near = v => Math.Min(9999, Math.Max(-9999, Convert.ToInt32(v)));
+        try { n.Pictures = ((IEnumerable)get("pictures", new object[0])).Cast<Dictionary<string, object>>().Select(x => new Pic { File = (string)x["file"], W = real(x["w"]), H = real(x["h"]), X = real(x["x"]), Y = real(x["y"]), Line = x.ContainsKey("under") && x["under"] != null ? Convert.ToInt32(x["under"]) : (int?)null }).Where(p => p.File.StartsWith(n.Id + ".", StringComparison.Ordinal) && p.File.IndexOfAny(new[] { '/', '\\', ':' }) < 0 && p.W >= 1 && p.H >= 1 && p.W < 9999 && p.H < 9999).ToList(); } catch { }
+        // 1.1 還沒公開時的試用版只有一排、一列：seat 是第幾個
+        try { var x = get("line", null) as Dictionary<string, object>; if (x != null) n.Line = new Seat { Id = (string)x["id"], At = x.ContainsKey("seat") ? (string)x["way"] == "row" ? new Cell(near(x["seat"]), 0) : new Cell(0, near(x["seat"])) : new Cell(near(x["col"]), near(x["row"])), X = real(x["x"]), Y = real(x["y"]) }; } catch { }
         return n;
     }
 }
 
-/// 隊伍裡的位子：Id 是哪一隊，X、Y 是這個位子的左上角
-class Seat { public string Id, Way; public int N; public double X, Y; }
+/// 便簽上的一張圖。Line 有數字＝釘在那一行（0 起算）下面，自己佔幾行；null＝拿下釘子，放在 X、Y，不佔行
+class Pic {
+    public string File; public double W, H, X, Y; public int? Line; public Pic With(Action<Pic> f) { var p = (Pic)MemberwiseClone(); f(p); return p; }
+    public bool Same(Pic o) { return File == o.File && W == o.W && H == o.H && X == o.X && Y == o.Y && Line == o.Line; }
+}
+/// 靠在一起的一群：Id 是哪一群，At 是第幾格，X、Y 是這一格的左上角
+class Seat { public string Id; public Cell At; public double X, Y; }
 
 static class Store {
     public static readonly string Home = App.Elsewhere ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Stickitty"), Folder = Path.Combine(Home, "Notes");
@@ -52,8 +63,16 @@ static class Store {
         Directory.CreateDirectory(Folder); Notes.Clear();
         foreach (string t in Directory.GetFiles(Folder, "*.tmp")) Tidy(t);
         foreach (string f in Directory.GetFiles(Folder, "*.json")) try { var n = Note.From(File.ReadAllText(f)); if (n.Id + ".json" == Path.GetFileName(f)) Notes.Add(n); } catch { }
-        Sweep(); Hourly.Tick += delegate { Sweep(); }; Hourly.Start();
+        Sweep(); Stray(); Hourly.Tick += delegate { Sweep(); Stray(); }; Hourly.Start();
     }
+    static bool Image(string f) { return f.EndsWith(".jpg") || f.EndsWith(".png"); }
+    /// 沒有便簽在用的圖：便簽已經不在的，或拿掉超過一天的（剛拿掉的還能復原）。讀不懂的便簽，它的圖也不動
+    public static void Stray() {
+        var used = new HashSet<string>(Notes.SelectMany(n => n.Pictures).Select(p => p.File)); var known = new HashSet<string>(Notes.Select(n => n.Id));
+        foreach (string f in Directory.GetFiles(Folder).Where(f => Image(f) && !used.Contains(Path.GetFileName(f)))) try { string id = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(f)); if (known.Contains(id) ? File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-1) : !File.Exists(Path.Combine(Folder, id + ".json"))) File.Delete(f); } catch { }
+    }
+    /// 存一張圖
+    public static bool Write(byte[] b, string name) { string f = Path.Combine(Folder, name), t = f + ".tmp"; try { File.WriteAllBytes(t, b); File.Move(t, f); return true; } catch (Exception e) { try { File.Delete(t); } catch { } Trouble(e); return false; } }
     /// 刪掉滿 30 天的，連檔案一起真的刪掉。打開時、之後每小時、打開選單時都會做，所以一直開著也會清
     public static void Sweep() { foreach (var n in Bin) if (n.Gone < DateTime.UtcNow.AddDays(-Rules.DaysInBin)) Erase(n); }
     public static readonly DispatcherTimer Hourly = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
@@ -63,7 +82,7 @@ static class Store {
     }
     public static void Add(Note n) { Notes.Add(n); Save(n); }
     /// 真的刪掉
-    public static void Erase(Note n) { Notes.Remove(n); waiting.Remove(n.Id); foreach (string f in new[] { At(n) + ".tmp", At(n) }) try { File.Delete(f); } catch { } }
+    public static void Erase(Note n) { Notes.Remove(n); waiting.Remove(n.Id); foreach (string f in new[] { At(n) + ".tmp", At(n) }.Concat(Directory.Exists(Folder) ? Directory.GetFiles(Folder, n.Id + ".*").Where(Image) : new string[0])) try { File.Delete(f); } catch { } }
     /// 停手 0.4 秒才寫檔；結束前一定寫完
     public static void Later(Note n) { waiting.Add(n.Id); if (timer == null) { timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }; timer.Tick += delegate { Flush(); }; } timer.Stop(); timer.Start(); }
     public static void Save(Note n) { waiting.Add(n.Id); Flush(); }

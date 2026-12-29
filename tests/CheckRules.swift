@@ -10,6 +10,7 @@ import Foundation
             return t.substring(to: c.caret.location) + "|" + (c.caret.length > 0 ? t.substring(with: c.caret) + "|" : "") + t.substring(from: e)
         }
         func edit(_ r: NSRange, _ x: String) -> String { put(Rules.edit(s, r, x) ?? .init(range: r, with: x, caret: NSRange(location: r.location + (x as NSString).length, length: 0))) }
+        func cell(_ x: String) -> Rules.Cell { let n = x.split(separator: ",").map { Int($0)! }; return .init(c: n[0], r: n[1]) }; func say(_ l: [Rules.Cell]) -> String { l.map { "\($0.c),\($0.r)" }.joined(separator: " ") }
         switch what {
         case "enter": got = put(Rules.enter(s, sel)); case "plain": got = put(Rules.enter(s, sel, plain: true))
         case "type": got = edit(sel, c["arg"]!)
@@ -19,8 +20,13 @@ import Foundation
         case "looks": got = Rules.runs(Rules.looks(raw.split(separator: ";").map { let w = $0.split(separator: " ", maxSplits: 2).map(String.init); return Rules.Run(at: Int(w[0])!, len: Int(w[1])!, look: w[2]) }, Int(c["arg"]!)!)).map { "\($0.at) \($0.len) \($0.look)" }.joined(separator: ";")
         case "size": let v = raw.split(separator: " ").map { Double($0)! }, z = Rules.size(v[0], Int(v[1])); got = [z, Rules.row(z), Rules.base(z), Rules.title(z)].map { "\(Int($0))" }.joined(separator: " ")
         case "snap":
-            func group(_ x: String) -> Rules.Group { let w = x.split(separator: " ").map(String.init); return .init(x: Double(w[0])!, y: Double(w[1])!, count: Int(w[2])!, way: w.count > 3 ? Rules.Way(rawValue: w[3]) : nil) }
-            got = Rules.snap(group(raw), c["arg"]!.split(separator: ";").map { group(String($0)) }).map { "\($0.group) \($0.at) \($0.way.rawValue) \(Int($0.x)) \(Int($0.y))" } ?? "-"
+            func group(_ x: String) -> Rules.Group { let w = x.split(separator: " ").map(String.init); return .init(x: Double(w[0])!, y: Double(w[1])!, cells: w.dropFirst(2).map(cell)) }
+            let near = c["arg"]!.split(separator: ";").map { group(String($0)) }; got = Rules.snap(group(raw), near).map { "\($0.group) \($0.at.c),\($0.at.r)" + ($0.push ? " > " + say($0.cells) : "") } ?? "-"
+        case "drop": let l = raw.split(separator: " ").map { cell(String($0)) }, r = Rules.without(l, Int(c["arg"]!)!); got = Rules.parts(r).map { say($0.map { r[$0] }) }.joined(separator: " / ")
+        case "again": got = say(Rules.again(c["arg"]!.split(separator: " ").map(String.init), raw.split(separator: " ").map { let w = $0.split(separator: "@").map(String.init); return (w[0], cell(w[1])) }))
+        case "rows": let w = raw.split(separator: " ").map(String.init); got = say(Rules.rows(Int(w[0])!, Rules.Way(rawValue: w[1])!, Int(w[2])!, back: w.count > 3))
+        case "flow": let w = raw.split(separator: " ").map { Double($0)! }, f = Rules.flow(stride(from: 2, to: w.count, by: 2).map { (w[$0], w[$0 + 1]) }, w[0], w[1]); got = "\(f.rows)" + f.at.map { " \(Int($0.x)),\(Int($0.y))" }.joined()
+        case "follow": let w = c["arg"]!.components(separatedBy: "@"); got = w[1].split(separator: " ").map { "\(Rules.follow(Int($0)!, s, sel, w[0]))" }.joined(separator: " ")
         case "title": got = "\(Rules.titleLength(raw as NSString))"; case "copy": got = Rules.forCopy(raw); default: got = "?" }
         if got != c["want"]! { bad += 1; print("✗ \(c["name"]!)\n  要 \(c["want"]!.debugDescription)\n  得 \(got.debugDescription)") }
     }

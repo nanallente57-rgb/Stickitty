@@ -14,7 +14,7 @@ import AppKit
         if !Prefs.d.bool(forKey: "met") { Prefs.d.set(true, forKey: "met"); if Store.notes.isEmpty { welcome() } }
         for n in Store.shown { Sheet.show(n) }; Line.restore()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Sheet.gather() } }
-        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Store.sweep() } }
+        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Store.sweep(); Store.stray() } }
         #if SELFTEST
         SelfTest.go()
         #endif
@@ -26,7 +26,7 @@ import AppKit
     /// 設定裡換了語言：畫面上的字全部換掉
     func speak() { Words.refresh(); NSApp.mainMenu = Self.bar(); for s in Sheet.all { s.view.speak() }; SettingsWindow.speak() }
     @objc func tapped() { Store.sweep(); if let b = item.button { StatusPanel.shared.toggle(under: b) } }
-    func applicationWillTerminate(_ n: Notification) { Store.flush() }
+    func applicationWillTerminate(_ n: Notification) { for s in Sheet.all { s.view.page.tidy() }; Store.flush() }
     func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
     /// 已經開著又點一次 App：全部顯示；一張都沒有就新增一張
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows v: Bool) -> Bool { if Store.shown.isEmpty { new() } else { Sheet.hideAll(false) }; return true }
@@ -48,9 +48,9 @@ import AppKit
         func add(_ s: String, _ f: Selector?, _ k: Key? = nil, on: Bool = true) -> NSMenuItem {
             let x = m.addItem(withTitle: s, action: f, keyEquivalent: k?.letter ?? ""); x.keyEquivalentModifierMask = k?.flags ?? []; x.target = self; x.isEnabled = on; return x
         }
-        if m === list { for n in Store.shown { let t = Rules.sum(n.text), x = add(t.title.isEmpty ? T("blank") : t.title, #selector(find)); x.image = Shape.icon(n.cat, 22); x.showIcon(); x.representedObject = n }; return }
+        if m === list { for n in Store.shown { let x = add(n.name, #selector(find)); x.image = Shape.icon(n.cat, 22); x.showIcon(); x.representedObject = n }; return }
         if m === bin {
-            for n in Store.bin.prefix(12) { let t = Rules.sum(n.text).title, x = add(t, #selector(rescue)); x.image = Shape.icon(n.cat, 22); x.showIcon(); x.representedObject = n; x.toolTip = T("goneAt", n.gone!.formatted(date: .abbreviated, time: .shortened)) }
+            for n in Store.bin.prefix(12) { let x = add(n.name, #selector(rescue)); x.image = Shape.icon(n.cat, 22); x.showIcon(); x.representedObject = n; x.toolTip = T("goneAt", n.gone!.formatted(date: .abbreviated, time: .shortened)) }
             m.addItem(.separator()); _ = add(T("empty"), #selector(clear)); return
         }
         m.minimumWidth = 232; _ = add(T("new"), #selector(new), Prefs.key(.new)); m.addItem(.separator())
@@ -80,7 +80,7 @@ import AppKit
         }
         sub("Stickitty", [(T("settingsMore"), #selector(settings), ",", c), nil, (T("quitApp"), #selector(NSApplication.terminate), "q", c)])
         sub(T("file"), [(T("new"), #selector(new), "n", c), (T("fold"), #selector(close), "w", c)])
-        sub(T("edit"), [(T("undo"), Selector(("undo:")), "z", c), (T("redo"), Selector(("redo:")), "z", [.command, .shift]), nil, (T("cut"), #selector(NSText.cut), "x", c), (T("copy"), #selector(NSText.copy(_:)), "c", c), (T("paste"), #selector(NSText.paste), "v", c), (T("selectAll"), #selector(NSText.selectAll), "a", c), nil, (T("todo"), #selector(Page.toggleList), "l", [.command, .shift]), (T("tick"), #selector(Page.toggleTick), "u", [.command, .shift]), nil, (T("bold"), #selector(Page.toggleBold), "b", c), (T("slant"), #selector(Page.toggleSlant), "i", c), (T("under"), #selector(Page.toggleUnder), "u", c), (T("mark"), #selector(Page.toggleMark), "h", [.command, .shift]), nil, (T("bigger"), #selector(Sheet.bigger), "+", c), (T("bigger"), #selector(Sheet.bigger), "=", c), (T("smaller"), #selector(Sheet.smaller), "-", c), (T("evenly"), #selector(Sheet.evenly), "0", c)])
+        sub(T("edit"), [(T("undo"), Selector(("undo:")), "z", c), (T("redo"), Selector(("redo:")), "z", [.command, .shift]), nil, (T("cut"), #selector(NSText.cut), "x", c), (T("copy"), #selector(NSText.copy(_:)), "c", c), (T("paste"), #selector(NSText.paste), "v", c), (T("selectAll"), #selector(NSText.selectAll), "a", c), nil, (T("todo"), #selector(Page.toggleList), "l", [.command, .shift]), (T("tick"), #selector(Page.toggleTick), "u", [.command, .shift]), nil, (T("bold"), #selector(Page.toggleBold), "b", c), (T("slant"), #selector(Page.toggleSlant), "i", c), (T("strike"), #selector(Page.toggleStrike), "x", [.command, .shift]), (T("under"), #selector(Page.toggleUnder), "u", c), (T("mark"), #selector(Page.toggleMark), "h", [.command, .shift]), nil, (T("bigger"), #selector(Sheet.bigger), "+", c), (T("bigger"), #selector(Sheet.bigger), "=", c), (T("smaller"), #selector(Sheet.smaller), "-", c), (T("evenly"), #selector(Sheet.evenly), "0", c)])
         return b
     }
 }

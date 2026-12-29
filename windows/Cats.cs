@@ -30,6 +30,10 @@ class Cat {
         foreach (var p in Face) if (p.Eye && wink) dc.DrawGeometry(null, Shape.Line(Ink, 1.8), Wink); else dc.DrawGeometry(p.Fill, p.Line, p.D);
         dc.Pop();
     }
+    /// 沒選到的：只有輪廓的小貓頭，大小和 Icon 一樣
+    public static ImageSource Shade(double side) {
+        var g = new DrawingGroup(); using (var dc = g.Open()) { double k = (side - 1) / 90; dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, side, side)); dc.PushTransform(new MatrixTransform(k, 0, 0, -k, .5, side / 2 - 8 * k)); dc.DrawGeometry(Shape.Grey(Look.Dark ? 1 : 0, .2), null, Head); dc.Pop(); } g.Freeze(); return new DrawingImage(g);
+    }
     /// 選單裡的小貓頭
     public ImageSource Icon(double side) {
         var g = new DrawingGroup(); using (var dc = g.Open()) {

@@ -103,20 +103,20 @@ enum Rules {
 
     // MARK: 字的樣子
 
-    /// 每個字的樣子收成一個數字：1 粗、2 斜、再來三個位元是螢光筆、再三個是底線（0 沒有，1 起是第幾種顏色）
-    static let bold = 1, slant = 2, marks = ["yellow", "pink", "green", "blue"], unders = ["red", "orange", "green", "blue"]
+    /// 每個字的樣子收成一個數字：1 粗、2 斜、再來三個位元是螢光筆、再三個是底線（0 沒有，1 起是第幾種顏色）、256 刪除線
+    static let bold = 1, slant = 2, struck = 256, plain = 1 | 2 | 256, marks = ["yellow", "pink", "green", "blue"], unders = ["red", "orange", "green", "blue"]
     static func mark(of k: Int) -> Int { k >> 2 & 7 }
     static func under(of k: Int) -> Int { k >> 5 & 7 }
     static func marked(_ k: Int, _ n: Int) -> Int { k & ~28 | n << 2 }
     static func undered(_ k: Int, _ n: Int) -> Int { k & ~224 | n << 5 }
     /// 存檔時寫成字：「bold mark-yellow」。看不懂的字跳過
     static func say(_ k: Int) -> String {
-        ((k & bold != 0 ? ["bold"] : []) + (k & slant != 0 ? ["italic"] : []) + (mark(of: k) > 0 ? ["mark-" + marks[mark(of: k) - 1]] : []) + (under(of: k) > 0 ? ["line-" + unders[under(of: k) - 1]] : [])).joined(separator: " ")
+        ((k & bold != 0 ? ["bold"] : []) + (k & slant != 0 ? ["italic"] : []) + (k & struck != 0 ? ["strike"] : []) + (mark(of: k) > 0 ? ["mark-" + marks[mark(of: k) - 1]] : []) + (under(of: k) > 0 ? ["line-" + unders[under(of: k) - 1]] : [])).joined(separator: " ")
     }
     static func hear(_ s: String) -> Int {
         var k = 0
         for w in s.split(separator: " ") {
-            if w == "bold" { k |= bold } else if w == "italic" { k |= slant } else if w.hasPrefix("mark-"), let n = marks.firstIndex(of: String(w.dropFirst(5))) { k = marked(k, n + 1) } else if w.hasPrefix("line-"), let n = unders.firstIndex(of: String(w.dropFirst(5))) { k = undered(k, n + 1) }
+            if w == "bold" { k |= bold } else if w == "italic" { k |= slant } else if w == "strike" { k |= struck } else if w.hasPrefix("mark-"), let n = marks.firstIndex(of: String(w.dropFirst(5))) { k = marked(k, n + 1) } else if w.hasPrefix("line-"), let n = unders.firstIndex(of: String(w.dropFirst(5))) { k = undered(k, n + 1) }
         }
         return k
     }
@@ -130,7 +130,7 @@ enum Rules {
         var l = [Int](repeating: 0, count: count); func near(_ n: Int) -> Int { min(1 << 30, max(-1 << 30, n)) }
         for x in r { let k = hear(x.look), a = max(0, near(x.at)), e = min(count, near(x.at) + near(x.len)); if a < e { for i in a..<e { l[i] = merge(l[i], k) } } }; return l
     }
-    private static func merge(_ a: Int, _ b: Int) -> Int { (a | b) & 3 | (mark(of: b) > 0 ? b : a) & 28 | (under(of: b) > 0 ? b : a) & 224 }
+    private static func merge(_ a: Int, _ b: Int) -> Int { (a | b) & plain | (mark(of: b) > 0 ? b : a) & 28 | (under(of: b) > 0 ? b : a) & 224 }
 
     /// 一段字換成另一段之後，新的每個字是什麼樣子：只是加減圓圈的行照舊，其他用正在用的樣子
     static func carry(_ old: String, _ looks: [Int], _ new: String, _ pen: Int) -> [Int] {
@@ -152,32 +152,99 @@ enum Rules {
     static func base(_ s: Double) -> Double { (row(s) - s * 0.5 - 1).rounded() }
     static func title(_ s: Double) -> Double { (s * 8 / 7).rounded() }
 
+    // MARK: 圖片
+
+    /// 便簽上的一張圖。line 有數字＝釘在那一行（0 起算）下面，自己佔幾行；沒有＝拿下釘子，放在 x、y，不佔行
+    struct Pic: Codable, Equatable { var file: String, w: Double, h: Double, line: Int?, x = 0.0, y = 0.0; enum CodingKeys: String, CodingKey { case file, w, h, line = "under", x, y } }
+    static let picGap = 8.0, picLeast = 48.0
+    /// 同一行下面的幾張圖：由左排到右，放不下就換下一層；每一層佔整數行，下面的字才會踩在虛線上
+    static func flow(_ z: [(w: Double, h: Double)], _ width: Double, _ row: Double) -> (at: [(x: Double, y: Double)], rows: Int) {
+        var at: [(x: Double, y: Double)] = [], rows = 0, i = 0
+        while i < z.count {
+            var e = i, x = 0.0, high = 0.0; while e < z.count, e == i || x + z[e].w <= width { x += z[e].w + picGap; high = max(high, z[e].h); e += 1 }
+            let n = Int(((high + picGap) / row).rounded(.up)); x = 0
+            for k in i..<e { at.append((x, Double(rows) * row + (Double(n) * row - high) / 2)); x += z[k].w + picGap }; rows += n; i = e
+        }
+        return (at, rows)
+    }
+    /// 改字之後，釘在第 line 行下面的圖該跟到第幾行。在一行的尾巴按 Return，圖留在原地，新的一行在圖下面
+    static func follow(_ line: Int, _ old: NSString, _ r: NSRange, _ with: String) -> Int {
+        func count(_ s: String) -> Int { s.utf16.reduce(0) { $0 + ($1 == 10 ? 1 : 0) } }
+        let a = count(old.substring(to: r.location)), b = a + count(old.substring(with: r)), k = count(with); if line < a { return line }; if line > b { return line + k - (b - a) }
+        return with.hasPrefix("\n") && lineEnd(old, NSMaxRange(r)) == NSMaxRange(r) && line == b ? a : a + k
+    }
+
     // MARK: 貓頭排隊
 
-    /// 橫的一排、直的一列。位置都從左上角算，往右往下變大
-    enum Way: String, Codable { case row, column }
+    /// 貓頭放在格子上，一隻一格，往右往下變大
+    struct Cell: Hashable { var c: Int, r: Int; static func + (a: Cell, b: Cell) -> Cell { Cell(c: a.c + b.c, r: a.r + b.r) }; static func - (a: Cell, b: Cell) -> Cell { Cell(c: a.c - b.c, r: a.r - b.r) } }
+    enum Way: String, Codable { case row, column; var step: Cell { self == .row ? Cell(c: 1, r: 0) : Cell(c: 0, r: 1) } }
     static let across = 49.0, down = 40.0, reach = 16.0
-    static func step(_ w: Way) -> (x: Double, y: Double) { w == .row ? (across, 0) : (0, down) }
-    /// 可以靠上去的：一隻（way 是 nil），或排好的一隊
-    struct Group { var x: Double, y: Double, count: Int, way: Way? }
-    /// 靠上去之後：靠在第幾個、排在第幾位、整隊從哪裡開始
-    struct Spot: Equatable { var group: Int, at: Int, way: Way, x: Double, y: Double }
-    /// 拖著的那隻（或那隊，count 隻）現在在 g 的位置，離誰夠近就吸過去；太遠回 nil。
-    /// 只拖一隻的時候，可以插進隊伍中間
+    private static func touch(_ a: Cell, _ b: Cell) -> Bool { abs(a.c - b.c) + abs(a.r - b.r) == 1 }
+    /// 靠在一起的各算一塊；回傳每一塊有哪幾隻
+    static func parts(_ l: [Cell]) -> [[Int]] {
+        var left = Array(l.indices), out: [[Int]] = []
+        while let f = left.first { var p = [f], k = 0; left.removeFirst(); while k < p.count { let n = left.filter { touch(l[$0], l[p[k]]) }; p += n; left.removeAll(where: n.contains); k += 1 }; out.append(p.sorted()) }
+        return out
+    }
+    static func whole(_ l: [Cell]) -> Bool { parts(l).count < 2 }
+    static func clear(_ l: [Cell]) -> Bool { Set(l).count == l.count }
+    /// 由上而下、由左而右
+    static func order(_ l: [Cell]) -> [Int] { l.indices.sorted { (l[$0].r, l[$0].c) < (l[$1].r, l[$1].c) } }
+
+    /// 一群貓頭（一隻也算）：0,0 那一格的左上角在 x、y
+    struct Group { var x: Double, y: Double, cells: [Cell] }
+    /// 靠上去之後：靠在第幾群、拖著的那群的 0,0 在哪一格、原本那群各自該在哪一格（插隊時會被擠開）
+    struct Spot: Equatable { var group: Int, at: Cell, cells: [Cell], push = false }
+    /// 拖著的那群現在在 g 的位置，離誰夠近就吸過去；太遠回 nil。四面都能靠；同一排、同一列的可以插進中間，把後面的擠開
     static func snap(_ g: Group, _ near: [Group]) -> Spot? {
-        var best: (d: Double, s: Spot)?
-        func see(_ i: Int, _ at: Int, _ w: Way, _ x: Double, _ y: Double, inside: Bool = false) {
-            let s = step(w), d = hypot(g.x - x - s.x * Double(at), g.y - y - s.y * Double(at)); if inside || d <= reach, d < best?.d ?? .infinity { best = (d, Spot(group: i, at: at, way: w, x: x, y: y)) }
-        }
+        var best: (d: Double, s: Spot)?; let m = g.cells
+        func see(_ d: Double, _ s: Spot) { if d < best?.d ?? .infinity { best = (d, s) } }
         for (i, t) in near.enumerated() {
-            for w in [Way.row, .column] where (t.way ?? w) == w && (g.way ?? w) == w {
-                let s = step(w); see(i, t.count, w, t.x, t.y); see(i, 0, w, t.x - s.x * Double(g.count), t.y - s.y * Double(g.count))
-                if g.count == 1, t.way != nil {   // 在隊伍裡面滑：離哪個位子最近就是哪個，其他的讓開
-                    let along = w == .row ? g.x - t.x : g.y - t.y, off = w == .row ? g.y - t.y : g.x - t.x, one = s.x + s.y
-                    if abs(off) <= reach, along >= -reach, along <= one * Double(t.count) { see(i, min(t.count, max(0, Int((along / one).rounded()))), w, t.x, t.y, inside: true) }
+            let dx = (g.x - t.x) / across, dy = (g.y - t.y) / down; guard abs(dx) < 1000, abs(dy) < 1000 else { continue }
+            let o = Cell(c: Int(dx.rounded()), r: Int(dy.rounded())), put = m.map { $0 + o }, d = hypot((dx - Double(o.c)) * across, (dy - Double(o.r)) * down)
+            if d <= reach, !put.contains(where: t.cells.contains), put.contains(where: { a in t.cells.contains { touch(a, $0) } }) { see(d, Spot(group: i, at: o, cells: t.cells)) }
+            for w in [Way.row, .column] {   // 插隊：拖著的那群正好疊在兩隻中間
+                let l = m.sorted { ($0.c, $0.r) < ($1.c, $1.r) }; guard zip(l, l.dropFirst()).allSatisfy({ $1 - $0 == w.step }) else { continue }; let half = Double(l.count) / 2
+                for c in t.cells where t.cells.contains(c + w.step) {
+                    let o = c + w.step - l[0], x = (dx - Double(o.c) + (w == .row ? half : 0)) * across, y = (dy - Double(o.r) + (w == .column ? half : 0)) * down
+                    guard w == .row ? abs(x) <= across / 2 && abs(y) <= 14 : abs(y) <= down / 2 && abs(x) <= 14 else { continue }
+                    let put = m.map { $0 + o }, new = pushed(t.cells, put, w); if whole(new + put) { see(w == .row ? hypot(x / 2, y) : hypot(x, y / 2), Spot(group: i, at: o, cells: new, push: true)) }
                 }
             }
         }
         return best?.s
+    }
+    /// 有貓插進來：擋到的往右（或往下）讓，讓的時候又擠到後面的
+    private static func pushed(_ l: [Cell], _ put: [Cell], _ w: Way) -> [Cell] {
+        var out = l, there = Set(put)
+        for i in l.indices.sorted(by: { w == .row ? l[$0].c < l[$1].c : l[$0].r < l[$1].r }) { while there.contains(out[i]) { out[i] = out[i] + w.step }; if out[i] != l[i] { there.insert(out[i]) } }
+        return out
+    }
+    /// 帶走第 i 隻：同一排後面的往前補；後面沒有就換下面的往上補。補了反而會散掉的話，整塊一起靠過來；都不行就留著空位
+    static func without(_ l: [Cell], _ i: Int) -> [Cell] {
+        let p = l[i]; var rest = l; rest.remove(at: i)
+        for s in [Way.row.step, Way.column.step] {
+            var run: Set<Cell> = [], q = p + s; while rest.contains(q) { run.insert(q); q = q + s }; let new = rest.map { run.contains($0) ? $0 - s : $0 }; if !run.isEmpty, clear(new), whole(new) { return new }
+            let b = parts(rest); if b.count == 2 { let far = Set(b[1]), new = rest.indices.map { far.contains($0) ? rest[$0] - s : rest[$0] }; if clear(new), whole(new) { return new } }
+        }
+        return rest
+    }
+    /// 排成一排（一列）；一排放 most 隻，排不下就再來一排。back：往左（往上）加
+    static func rows(_ n: Int, _ w: Way, _ most: Int = .max, back: Bool = false) -> [Cell] {
+        (0..<n).map { let a = $0 % most, b = $0 / most * (back ? -1 : 1); return w == .row ? Cell(c: a, r: b) : Cell(c: b, r: a) }
+    }
+    /// 照上次的樣子：上次就在的回自己那格，新來的補空位，再有多的接在後面
+    static func again(_ ids: [String], _ was: [(id: String, at: Cell)]) -> [Cell] {
+        var out: [String: Cell] = [:]; for x in was where ids.contains(x.id) { out[x.id] = x.at }
+        let old = order(was.map(\.at)).map { was[$0] }; var free = old.filter { !ids.contains($0.id) }.map(\.at)
+        for x in ids where out[x] == nil {
+            if !free.isEmpty { out[x] = free.removeFirst(); continue }; let l = Array(out.values); guard let low = l.map(\.r).max() else { out[x] = Cell(c: 0, r: 0); continue }
+            let last = l.filter { $0.r == low }.map(\.c), wide = l.map(\.c).max()!, one = Set(l.map(\.c)).count == 1 && l.count > 1
+            out[x] = !one && (Set(l.map(\.r)).count == 1 || last.max()! < wide) ? Cell(c: last.max()! + 1, r: low) : Cell(c: last.min()!, r: low + 1)
+        }
+        let l = ids.map { out[$0]! }; if clear(l), whole(l) { return l }
+        let some = old.prefix(ids.count).map(\.at); if some.count == ids.count, whole(some), clear(some) { return some }
+        return rows(ids.count, Set(was.map(\.at.r)).count > Set(was.map(\.at.c)).count ? .column : .row)
     }
 }

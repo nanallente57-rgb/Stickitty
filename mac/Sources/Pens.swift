@@ -1,17 +1,17 @@
 import AppKit
 
-/// 用滑鼠選好字，旁邊跳出來的一排筆：粗、斜、四種螢光筆、四種底線
+/// 用滑鼠選好字，旁邊跳出來的一排筆：粗、斜、刪除線、四種螢光筆、四種底線
 @MainActor enum Pens {
     private(set) static var w: NSPanel?
     private static weak var page: Page?
     private static let side: CGFloat = 23, gap: CGFloat = 9
-    static let all: [Page.Look] = [.bold, .slant] + (1...4).map { .mark($0) } + (1...4).map { .under($0) }
+    static let all: [Page.Look] = [.bold, .slant, .strike] + (1...4).map { .mark($0) } + (1...4).map { .under($0) }
 
     static func show(_ p: Page) {
         hide(); guard let host = p.window, p.selectedRange().length > 0 else { return }; page = p
         let b = NSView(); b.wantsLayer = true; b.layer!.backgroundColor = .white; b.layer!.cornerRadius = 10; b.layer!.cornerCurve = .continuous; b.appearance = NSAppearance(named: .aqua); var x: CGFloat = 5
         for (i, l) in all.enumerated() {
-            if i == 2 || i == 6 { let s = NSView(frame: CGRect(x: x + gap / 2 - 0.5, y: 8, width: 1, height: 15)); s.wantsLayer = true; s.layer!.backgroundColor = CGColor(gray: 0, alpha: 0.12); b.addSubview(s); x += gap }
+            if i == 3 || i == 7 { let s = NSView(frame: CGRect(x: x + gap / 2 - 0.5, y: 8, width: 1, height: 15)); s.wantsLayer = true; s.layer!.backgroundColor = CGColor(gray: 0, alpha: 0.12); b.addSubview(s); x += gap }
             let c = Nib(l) { p.wear(l); refresh() }; c.frame = CGRect(x: x, y: 4, width: side, height: side); b.addSubview(c); x += side
         }
         let z = CGSize(width: x + 5, height: side + 8), at = p.firstRect(forCharacterRange: p.selectedRange(), actualRange: nil), v = (host.screen ?? NSScreen.screens[0]).visibleFrame, f = host.frame
@@ -25,7 +25,7 @@ import AppKit
     static func refresh() {
         guard let page, let w else { return }; let k = page.worn
         for case let c as Nib in w.contentView!.subviews {
-            let on: Bool; switch c.look { case .bold: on = k & Rules.bold != 0; case .slant: on = k & Rules.slant != 0; case .mark(let n): on = Rules.mark(of: k) == n; case .under(let n): on = Rules.under(of: k) == n }
+            let on: Bool; switch c.look { case .bold: on = k & Rules.bold != 0; case .slant: on = k & Rules.slant != 0; case .strike: on = k & Rules.struck != 0; case .mark(let n): on = Rules.mark(of: k) == n; case .under(let n): on = Rules.under(of: k) == n }
             c.state = on ? .on : .off; c.needsDisplay = true
         }
     }
@@ -35,7 +35,7 @@ import AppKit
         let look: Page.Look; private let act: () -> Void; private var over = false
         init(_ l: Page.Look, _ a: @escaping () -> Void) {
             look = l; act = a; super.init(frame: .zero); isBordered = false; title = ""; setButtonType(.pushOnPushOff); refusesFirstResponder = true; target = self; action = #selector(go)
-            let s: String; switch l { case .bold: s = T("bold", "⌘B"); case .slant: s = T("slant", "⌘I"); case .mark: s = T("mark", "⇧⌘H"); case .under: s = T("under", "⌘U") }
+            let s: String; switch l { case .bold: s = T("bold", "⌘B"); case .slant: s = T("slant", "⌘I"); case .strike: s = T("strike", "⇧⌘X"); case .mark: s = T("mark", "⇧⌘H"); case .under: s = T("under", "⌘U") }
             toolTip = s; setAccessibilityLabel(s); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         }
         required init?(coder: NSCoder) { nil }
@@ -50,6 +50,7 @@ import AppKit
             switch look {
             case .bold: s = "B"; a[.font] = Face.round.font(14, 3)
             case .slant: s = "I"; a[.font] = Face.round.font(14, 0); a[.obliqueness] = 0.22
+            case .strike: s = "S"; a[.font] = Face.round.font(14, 1); a[.strikethroughStyle] = NSUnderlineStyle.single.rawValue; a[.strikethroughColor] = ink
             case .mark(let n): Pen.marks[n - 1].setFill(); NSBezierPath(roundedRect: CGRect(x: b.midX - 7.5, y: b.midY - 7.5, width: 15, height: 15), xRadius: 4.5, yRadius: 4.5).fill(); a[.font] = Face.round.font(11, 1)
             case .under(let n): Pen.unders[n - 1].setStroke(); let p = NSBezierPath(); p.lineWidth = 2.4; p.lineCapStyle = .round; p.move(to: CGPoint(x: b.midX - 5, y: b.midY + 7)); p.line(to: CGPoint(x: b.midX + 5, y: b.midY + 7)); p.stroke(); a[.font] = Face.round.font(12, 1); dy = -2
             }

@@ -9,8 +9,25 @@ import SwiftUI
         v.layoutSubtreeIfNeeded(); let z = v.bounds.size, r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(z.width * k), pixelsHigh: Int(z.height * k), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!; r.size = z
         v.cacheDisplay(in: v.bounds, to: r); return r.cgImage!
     }
+    /// 畫一張像照片的圖：牆上的開關和箭頭
+    static func photo(_ w: CGFloat, _ h: CGFloat, clear: Bool = false) -> CGImage {
+        let c = ctx(CGSize(width: w, height: h), 1); if !clear { let g = CGGradient(colorsSpace: nil, colors: [CGColor(srgbRed: 0.78, green: 0.72, blue: 0.62, alpha: 1), CGColor(srgbRed: 0.55, green: 0.62, blue: 0.66, alpha: 1)] as CFArray, locations: [0, 1])!; c.drawLinearGradient(g, start: .zero, end: CGPoint(x: w, y: h), options: []) }
+        let k = min(w, h); c.setFillColor(CGColor(gray: 0.96, alpha: 1)); c.addPath(CGPath(roundedRect: CGRect(x: w * 0.3, y: h * 0.2, width: k * 0.42, height: k * 0.6), cornerWidth: k * 0.05, cornerHeight: k * 0.05, transform: nil)); c.fillPath(); c.setFillColor(CGColor(gray: 0.3, alpha: 1)); c.fill(CGRect(x: w * 0.3 + k * 0.16, y: h * 0.2 + k * 0.2, width: k * 0.1, height: k * 0.2))
+        c.setStrokeColor(CGColor(srgbRed: 0.9, green: 0.25, blue: 0.2, alpha: 1)); c.setLineWidth(k * 0.04); c.setLineCap(.round); c.move(to: CGPoint(x: w * 0.92, y: h * 0.85)); c.addLine(to: CGPoint(x: w * 0.3 + k * 0.32, y: h * 0.2 + k * 0.32)); c.strokePath(); return c.makeImage()!
+    }
+    static func source(_ i: CGImage, _ t: String = "public.jpeg") -> CGImageSource { let d = NSMutableData(), o = CGImageDestinationCreateWithData(d, t as CFString, 1, nil)!; CGImageDestinationAddImage(o, i, [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 25.03]] as CFDictionary); CGImageDestinationFinalize(o); return CGImageSourceCreateWithData(d, nil)! }
+    /// 有圖的便簽
+    static func photos() {
+        func note(_ c: Cat, _ t: String, _ w: Double, _ h: Double, fur: Bool = false, lines: Bool = true) -> Sheet { let n = Note(); n.cat = c; n.text = t; n.w = w; n.h = h; n.look = fur ? .fur : .card; n.lines = lines; Store.add(n); return Sheet.show(n, front: false) }
+        let a = note(.orange, "水龍頭漏水\n先關這個開關\n再叫師傅 02-1234\n☐買新的墊片", 250, 218); a.view.page.add([source(photo(1600, 1000))], line: 1); save(shot(a.view), "pic-1")
+        a.view.page.photos[0].hover(true); save(shot(a.view), "pic-2"); a.view.page.pin(a.view.page.photos[0]); save(shot(a.view), "pic-3"); a.view.page.photos[0].hover(false); save(shot(a.view), "pic-4")
+        let b = note(.grey, "兩張並排\n☑拍照\n☐寄給房東", 280, 240, fur: true); b.view.page.add([source(photo(800, 1000)), source(photo(700, 900))], line: 1); save(shot(b.view), "pic-5"); b.view.page.add([source(photo(600, 600, clear: true), "public.png")], line: 2); save(shot(b.view), "pic-6")
+        let d = note(.black, "", 220, 200, fur: true, lines: false); d.view.page.add([source(photo(500, 400))]); d.view.page.photos[0].hover(true); d.view.hover(true); d.view.subviews.forEach { if $0 is Tool { $0.alphaValue = 1 } else if $0 is NSTextField { $0.alphaValue = 0 } }; save(shot(d.view), "pic-7"); d.setFrame(CGRect(x: d.frame.minX, y: d.frame.minY, width: Sheet.least.width, height: 200), display: false); save(shot(d.view), "pic-8"); let u = note(.siamese, "選到的字\n第二行也選\n第三行", 230, 260); u.view.page.add([source(photo(500, 300))], line: 1); u.view.page.setSelectedRange(NSRange(location: 0, length: 13)); save(shot(u.view), "pic-9"); u.discard(); Store.erase(u.note); print(a.note.pictures, b.note.pictures, d.note.pictures, [a, b, d].map { $0.frame.size })
+        for s in [a, b, d] { s.discard(); Store.erase(s.note) }; Toast.hide()
+    }
     /// 每種語言的設定、面板、便簽選單
     static func look() {
+        photos()
         for l in Lang.allCases {
             Prefs.d.set(l.rawValue, forKey: "lang"); App.shared.speak(); let n = Note(); n.cat = .orange; n.text = T("hello"); n.w = 262; n.h = 222; n.lines = true; let s = Sheet.show(n, front: false)
             let all: [(String, AnyView)] = [("settings", AnyView(SettingsView())), ("panel", AnyView(StatusView(cat: .orange) {})), ("looks", AnyView(Options.Looks(sheet: s, cat: .orange).frame(width: 252)))]
@@ -22,7 +39,7 @@ import SwiftUI
         // 每種字體、大小、筆
         for l in [Lang.tw, .ja] { Prefs.d.set(l.rawValue, forKey: "lang"); App.shared.speak(); for (i, f) in Face.allCases.enumerated() {
             let n = Note(); n.cat = Cat.allCases[i % 6]; n.text = "這週要做的事\n☑幫貓買罐頭\n☐约兽医看牙 12:30\n粗的字、斜的字 Cat food\nねこのごはん ㄅㄆ\n這一段比較長，螢光筆跨過好幾行也要塗得剛剛好才行"; n.w = 250; n.h = 260; n.lines = i % 2 == 0; n.look = i == 4 ? .fur : .card; n.font = f.rawValue; if i == 4 { n.cat = .black }
-            n.styles = [("這週", "mark-yellow"), ("看牙", "line-red"), ("粗的字", "bold"), ("斜的字", "italic"), ("Cat food", "bold italic mark-blue line-orange"), ("罐頭", "mark-pink"), ("ごはん", "line-blue"), ("比較長，螢光筆跨過好幾行也要塗", "mark-green")].map { let r = (n.text as NSString).range(of: $0.0); return .init(at: r.location, len: r.length, look: $0.1) }
+            n.styles = [("這週", "mark-yellow"), ("看牙", "line-red"), ("粗的字", "bold"), ("斜的字", "italic"), ("Cat food", "bold italic mark-blue line-orange"), ("罐頭", "mark-pink"), ("一段比較", "strike"), ("ごはん", "line-blue"), ("比較長，螢光筆跨過好幾行也要塗", "mark-green")].map { let r = (n.text as NSString).range(of: $0.0); return .init(at: r.location, len: r.length, look: $0.1) }
             let s = Sheet.show(n, front: false); save(shot(s.contentView!), l.rawValue + "-face-\(i)"); if i < 2 { s.type(size: i == 0 ? 21 : 12); save(shot(s.contentView!), "size-\(i)") }
             if i == 0 { let p = s.view.page; p.setSelectedRange(NSRange(location: 0, length: 2)); Pens.show(p); save(shot(Pens.w!.contentView!), "pens"); Pens.hide() }; s.discard(); Toast.hide(); Store.erase(n)
         } }

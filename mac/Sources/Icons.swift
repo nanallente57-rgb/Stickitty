@@ -2,7 +2,7 @@ import AppKit
 
 /// 圓潤的線條圖示，自己畫的：24 點的格子、線頭和轉角都是圓的
 enum Icons {
-    enum Name: CaseIterable { case note, new, list, fold, more, trash, pin, copy, show, hide, back }
+    enum Name: CaseIterable { case note, new, list, fold, more, trash, pin, copy, check, show, hide, back }
 
     static func image(_ n: Name, _ side: CGFloat = 24, bold w: CGFloat = 1.7) -> NSImage {
         let i = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
@@ -32,6 +32,7 @@ enum Icons {
             c.move(to: p(9.4, 4.4)); c.addLine(to: p(14.6, 4.4)); c.addLine(to: p(14.6, 9.6)); c.addCurve(to: p(16.8, 13.4), control1: p(14.6, 11.2), control2: p(16.8, 11.4)); c.addLine(to: p(7.2, 13.4)); c.addCurve(to: p(9.4, 9.6), control1: p(7.2, 11.4), control2: p(9.4, 11.2)); c.closePath(); c.strokePath(); line(p(12, 13.4), p(12, 20))
         case .copy:
             box(8.6, 8.4, 11, 11.4, 3.2); c.move(to: p(5.6, 15.4)); c.addArc(tangent1End: p(4.4, 15.4), tangent2End: p(4.4, 12), radius: 1.2); c.addLine(to: p(4.4, 7.4)); c.addArc(tangent1End: p(4.4, 4.2), tangent2End: p(8, 4.2), radius: 3.2); c.addLine(to: p(12, 4.2)); c.addArc(tangent1End: p(15.2, 4.2), tangent2End: p(15.2, 5.4), radius: 1.2); c.strokePath()
+        case .check: line(p(5, 12.6), p(10, 17.4), p(19.2, 7))
         case .show, .hide:
             c.move(to: p(3.6, 12)); c.addCurve(to: p(20.4, 12), control1: p(7.2, 4.8), control2: p(16.8, 4.8)); c.addCurve(to: p(3.6, 12), control1: p(16.8, 19.2), control2: p(7.2, 19.2)); c.closePath(); c.strokePath(); dot(12, 12, 2.5)
             if n == .hide { c.setBlendMode(.clear); c.setLineWidth(5); line(p(5.6, 18.8), p(18.4, 5.2)); c.setBlendMode(.normal); c.setLineWidth(w); line(p(5.6, 18.8), p(18.4, 5.2)) }
