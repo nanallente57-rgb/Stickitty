@@ -37,13 +37,14 @@ $t = "$env:TEMP\st"; Go '1' "$t\a"; Go '2' "$t\a"; Go 'brokenEarly' "$t\e"; Go '
 
 # 正式版，像使用者那樣用
 $notes = "$env:APPDATA\Stickitty\Notes"; function Notes { Start-Sleep -Milliseconds 700; @(Get-ChildItem $notes -Filter *.json -ErrorAction Ignore | ForEach-Object { Get-Content $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json } | Sort-Object made) }
+function Pump($n = 30) { for ($k = 0; $k -lt $n; $k++) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 } }   # 剪貼簿是我們放的，換別人放時要有人應門
 function Texts { Start-Sleep -Milliseconds 900; @(Get-ChildItem $notes -Filter *.json -ErrorAction Ignore | ForEach-Object { (Get-Content $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json).text }) }
 $app = "$env:TEMP\下載 測試\Stickitty.exe"; New-Item (Split-Path $app) -ItemType Directory -Force | Out-Null; Copy-Item "$src\build\Stickitty.exe" $app   # 路徑有中文和空格
 $p = Start-Process $app -PassThru; Start-Sleep 7; Shot '1-第一次打開'; $w = [U]::Windows($p.Id); $w | ForEach-Object { Say "   視窗 $_" }
 $p.Refresh(); if (-not $p.HasExited) { Say "   記憶體 $([int]($p.PrivateMemorySize64 / 1MB)) MB，檔案 $([math]::Round((Get-Item $app).Length / 1MB, 1)) MB" }; Ok '第一次打開，便簽有出來' (-not $p.HasExited -and $w.Count -ge 1 -and (Texts).Count -eq 1) "結束了：$($p.HasExited)"
-if (-not $p.HasExited) {
+if (-not $p.HasExited) { try {
     $q = $w[0].Split(','); $x = [int]$q[0]; $y = [int]$q[1]; $wd = [int]$q[2]; $h = [int]$q[3]
-    [U]::Click($x + $wd / 2, $y + $h - 45, $false); [Windows.Forms.SendKeys]::SendWait('^{END}'); [Windows.Forms.SendKeys]::SendWait('{ENTER}hello'); Shot '2-點進去打字'; Ok '點進去打字，有存檔' ([bool]((Texts) -match 'hello'))
+    [U]::Click($x + $wd / 2, $y + 56 + 26 * 4 + 13, $false); [Windows.Forms.SendKeys]::SendWait('^{END}'); [Windows.Forms.SendKeys]::SendWait('{ENTER}hello'); Start-Sleep -Milliseconds 300; Shot '2-點進去打字'; Ok '點進去打字，有存檔' ([bool]((Texts) -match 'hello'))
     # 用滑鼠選第一行的字：筆跳出來，按 Ctrl+B，再點黃色那枝
     $old = [U]::Windows($p.Id); [U]::Drag($x + 40, $y + 70, $x + 90, $y + 72, $false); Shot '2-選字'; $pens = @([U]::Windows($p.Id) | Where-Object { $_ -notin $old }); Ok '用滑鼠選好字，筆就出來' ($pens.Count -eq 1) ($pens -join ' | ')
     [Windows.Forms.SendKeys]::SendWait('^b'); Ok 'Ctrl+B 變粗' ([bool]((Notes)[0].styles.as -match 'bold'))
@@ -54,7 +55,7 @@ if (-not $p.HasExited) {
     $b = (Notes)[1]; $tx = $b.x + 18; $ty = $b.y + 38; [U]::Click($tx + 90, $ty + 26 * 4 + 13, $false); [Windows.Forms.SendKeys]::SendWait('x'); Shot '3-點第五行'; $t = (Notes)[1].text; Ok '點第五行，字就寫在第五行' ($t -eq "second`nline`n`n`nx") ($t -replace "`n", '|')
     [Windows.Forms.SendKeys]::SendWait('^z'); [Windows.Forms.SendKeys]::SendWait('^z'); [U]::Click($tx + 90, $ty + 26 * 5 + 10, $false); [U]::Click($tx + 10, $ty + 13, $false); $t = (Notes)[1].text; Ok '點了沒寫，不會留下空行' ($t -eq "second`nline") ($t -replace "`n", '|')
     # 圖片：貼上、拉大小、拿下貓爪、拖走、叉叉、複製按鈕、從別的程式拖進來
-    $pic = New-Object Drawing.Bitmap 800, 500; $g = [Drawing.Graphics]::FromImage($pic); $g.Clear([Drawing.Color]::SteelBlue); $g.FillEllipse([Drawing.Brushes]::Orange, 250, 100, 300, 300); $g.Dispose(); [Windows.Forms.Clipboard]::SetImage($pic); [Windows.Forms.SendKeys]::SendWait('^{HOME}{END}^v'); $b = (Notes)[1]; $i = $b.pictures; Shot '3-貼圖片'
+    $pic = New-Object Drawing.Bitmap 800, 500; $g = [Drawing.Graphics]::FromImage($pic); $g.Clear([Drawing.Color]::SteelBlue); $g.FillEllipse([Drawing.Brushes]::Orange, 250, 100, 300, 300); $g.Dispose(); [Windows.Forms.Clipboard]::SetImage($pic); Pump 5; [Windows.Forms.SendKeys]::SendWait('^{HOME}{END}^v'); $b = (Notes)[1]; $i = $b.pictures; Shot '3-貼圖片'
     Ok 'Ctrl+V 貼圖，釘在那一行下面' (@($i).Count -eq 1 -and $i[0].under -eq 0 -and (Test-Path "$notes\$($i[0].file)")) ($b.pictures | ConvertTo-Json -Compress)
     if (@($i).Count -eq 1) {
         function Pic { $script:b = (Notes)[1]; $script:i = @($script:b.pictures)[0]; $script:px = $script:b.x + 18; $script:py = $script:b.y + 38; if ($null -ne $script:i.under) { $script:py += 26 + ([math]::Ceiling(($script:i.h + 8) / 26) * 26 - $script:i.h) / 2 } else { $script:px += $script:i.x; $script:py += $script:i.y } }
@@ -62,7 +63,7 @@ if (-not $p.HasExited) {
         [U]::Click($px + $i.w / 2, $py + 2, $false); $was = "$px,$([math]::Round($py))"; Pic; Shot '3-拿下貓爪'; Ok '點貓爪拿下來，圖留在原地' ($null -eq $i.under -and "$px,$([math]::Round($py))" -eq $was) "$was → $px,$py $($i | ConvertTo-Json -Compress)"
         $ax = $i.x; $ay = $i.y; [U]::Drag($px + 60, $py + 60, $px + 75, $py + 100, $false); Pic; Shot '3-拖走'; Ok '拿下來就能到處拖' ([math]::Abs($i.x - $ax - 15) -lt 1.5 -and [math]::Abs($i.y - $ay - 40) -lt 1.5) "$ax,$ay → $($i.x),$($i.y)"
         [U]::SetCursorPos($px + 60, $py + 60) | Out-Null; Start-Sleep -Milliseconds 300; [U]::Click($px + $i.w - 1, $py + 1, $false); $n = @((Notes)[1].pictures).Count; [Windows.Forms.SendKeys]::SendWait('^z'); Ok '叉叉拿掉圖，Ctrl+Z 救回來' ($n -eq 0 -and @((Notes)[1].pictures).Count -eq 1) "$n"
-        $b = (Notes)[1]; [Windows.Forms.Clipboard]::Clear(); [U]::Click($b.x + $b.w - 88, $b.y + 24, $false); Shot '3-複製按鈕'; $rtf = [Windows.Forms.Clipboard]::GetText('Rtf'); Ok '複製按鈕：文字和圖都在' ([Windows.Forms.Clipboard]::GetText() -eq "second`r`nline" -and $rtf -match 'jpegblip') "$([Windows.Forms.Clipboard]::GetText()) $($rtf.Length)"
+        $b = (Notes)[1]; [Windows.Forms.Clipboard]::Clear(); [U]::Click($b.x + $b.w - 88, $b.y + 24, $false); Pump 6; Shot '3-複製按鈕'; Pump; $rtf = [Windows.Forms.Clipboard]::GetText('Rtf'); Ok '複製按鈕：文字和圖都在' ([Windows.Forms.Clipboard]::GetText() -eq "second`r`nline" -and $rtf -match 'jpegblip') "$([Windows.Forms.Clipboard]::GetText()) $($rtf.Length)"
     }
     $file = "$env:TEMP\下載 測試\照片.png"; $pic.Save($file); Set-Content "$env:TEMP\drag.ps1" -Encoding utf8BOM "Add-Type -A System.Windows.Forms, System.Drawing; `$f = New-Object Windows.Forms.Form -Property @{ StartPosition = 'Manual'; FormBorderStyle = 'None'; TopMost = `$true; Left = 40; Top = 40; Width = 120; Height = 120; BackColor = 'Gold' }; `$f.Add_MouseDown({ [void]`$f.DoDragDrop((New-Object Windows.Forms.DataObject 'FileDrop', ([string[]]@('$file'))), 'Copy') }); [Windows.Forms.Application]::Run(`$f)"
     $d = Start-Process powershell -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "$env:TEMP\drag.ps1" -PassThru -WindowStyle Hidden; Start-Sleep 5; $b = (Notes)[1]; $n = @($b.pictures).Count; [U]::Drag(100, 100, $b.x + 100, $b.y + 80, $false); Start-Sleep 1; Shot '3-拖進來'; Ok '從別的程式拖圖進來' (@((Notes)[1].pictures).Count -eq $n + 1) "$n → $(@((Notes)[1].pictures).Count)"; if (-not $d.HasExited) { Stop-Process $d -Force }
@@ -74,9 +75,10 @@ if (-not $p.HasExited) {
     [U]::Drag($b.x + 22, $b.y + 20, 500 + 49 + 7, 400 - 6, $false); Shot '5-靠過去'; $a, $b = Notes; Ok '拖到旁邊就排成一隊' ($a.line.id -and $a.line.id -eq $b.line.id -and $b.x -eq $a.x + 49 -and $b.y -eq $a.y) "$($a.x),$($a.y) $($b.x),$($b.y)"
     $ox = $a.x; $oy = $a.y; [U]::Drag($b.x + 22, $b.y + 20, $b.x + 122, $b.y + 90, $false); $a, $b = Notes; Ok '拖一隻，整隊一起走' ($a.x -eq $ox + 100 -and $a.y -eq $oy + 70 -and $b.x -eq $a.x + 49) "$($a.x),$($a.y) $($b.x),$($b.y)"
     [U]::Drag($a.x + 22, $a.y + 20, $a.x + 222, $a.y + 220, $true); $a, $b = Notes; Shot '5-按 Shift 帶走'; Ok '按 Shift 只帶走一隻' (-not $a.line -and -not $b.line -and $a.x -eq $ox + 300 -and $b.x -eq $ox + 100) "$($a.x),$($a.y) $($b.x),$($b.y)"
+    [U]::Drag($b.x + 22, $b.y + 20, $a.x + 22 - 6, $a.y + 20 + 40 + 5, $false); $a, $b = Notes; Shot '5-靠在下面'; Ok '拖到下面也會靠上去' ($a.line.id -and $a.line.id -eq $b.line.id -and $b.x -eq $a.x -and $b.y -eq $a.y + 40) "$($a.x),$($a.y) $($b.x),$($b.y)"; [U]::Drag($b.x + 22, $b.y + 20, $b.x + 222, $b.y + 20, $true); $a, $b = Notes
     [Windows.Forms.SendKeys]::SendWait('^%l'); Start-Sleep 1; Shot '5-全部收好'; $a, $b = Notes; Ok 'Ctrl+Alt+L 全部排好' ($a.line.id -and $a.line.id -eq $b.line.id)
     Start-Process $app; Start-Sleep 3; Ok '再打開一次不會變兩個' (@(Get-Process Stickitty -ErrorAction Ignore).Count -eq 1)
     $before = (Texts) -join '|'; Stop-Process $p -Force; Start-Sleep 1; $p = Start-Process $app -PassThru; Start-Sleep 5; Shot '6-重開'; Ok '關掉重開，兩張都在、內容一樣' (-not $p.HasExited -and [U]::Windows($p.Id).Count -ge 2 -and ((Texts) -join '|') -eq $before); if (-not $p.HasExited) { Stop-Process $p -Force }
-}
+} catch { Shot '出錯'; Ok '真的操作一遍' $false "$_ $($_.ScriptStackTrace)" } }
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction Ignore | Where-Object { $_.Message -match 'Stickitty' } | Select-Object -First 5 | ForEach-Object { Ok 'Windows 沒有記到錯誤' $false $_.Message }
 Say "$(if ($script:bad) { "有 $($script:bad) 項沒過" } else { '全部通過' })"; exit [int]($script:bad -gt 0)

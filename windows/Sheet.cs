@@ -98,7 +98,7 @@ class Sheet : Window {
     public void Type_(double size) { Note.Size = size; Store.Later(Note); Dress(); }
     /// 1 放大一級、-1 縮小一級、0 回到設定裡的大小
     public void Grow(int n) { Type_(n == 0 ? Prefs.Size : Rules.Size(Note.Size, n)); }
-    public void CopyAll() { if (Note.Empty) return; Page.CopyAll(); tools[3].Flash("check"); Hello(0, 600); }
+    public void CopyAll() { if (Note.Empty) return; if (!Page.CopyAll()) return; tools[3].Flash("check"); Hello(0, 600); }
     /// 從檔案挑圖；也可以直接貼上、拖進來
     public void AddPicture() { var d = new Microsoft.Win32.OpenFileDialog { Filter = Pics.Filter, Multiselect = true }; if (d.ShowDialog(this) == true) Page.Add(Pics.Files(d.FileNames)); Write(); }
     /// 放了圖之後便簽太矮：往下長到看得到，下面沒位子就往上挪，最多 560

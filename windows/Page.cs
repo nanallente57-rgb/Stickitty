@@ -308,11 +308,11 @@ class Page : RichTextBox {
         int n = Near(e.GetPosition(this).Y + VerticalOffset - Top_); if (e.RoutedEvent != PreviewDropEvent) { PointAt(n); return; } PointAt(null); var l = global::Pics.Read(e.Data); if (l.Count > 0) Add(l, n);
     }
     /// 全部拷貝。有圖的話文字和圖一起；只有一張圖就只拷貝那張
-    public void CopyAll() {
+    public bool CopyAll() {
         try {
-            if (Text.All(char.IsWhiteSpace) && Pics.Count == 1) { Clipboard.SetImage(global::Pics.Image(Pics[0].File, 0)); return; } var d = new DataObject(); string t = loose > 0 ? bare.Text : Text; d.SetText(Rules.ForCopy(t).Replace("\n", "\r\n"), TextDataFormat.UnicodeText);
-            if (Pics.Count > 0) { int last = t.Count(c => c == '\n'); d.SetText(global::Pics.Rich(t, n => Pinned(n, last), Pics.Where(p => p.Line == null)), TextDataFormat.Rtf); } Clipboard.SetDataObject(d, true);
-        } catch { }
+            if (Text.All(char.IsWhiteSpace) && Pics.Count == 1) { Clipboard.SetImage(global::Pics.Image(Pics[0].File, 0)); return true; } var d = new DataObject(); string t = loose > 0 ? bare.Text : Text; d.SetText(Rules.ForCopy(t).Replace("\n", "\r\n"), TextDataFormat.UnicodeText);
+            if (Pics.Count > 0) { int last = t.Count(c => c == '\n'); d.SetText(global::Pics.Rich(t, n => Pinned(n, last), Pics.Where(p => p.Line == null)), TextDataFormat.Rtf); } Clipboard.SetDataObject(d, true); return true;
+        } catch { return false; }   // 別的程式正佔著剪貼簿
     }
 }
 
