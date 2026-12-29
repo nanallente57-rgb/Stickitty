@@ -229,7 +229,7 @@ class Under : FrameworkElement {
     public void Later() { if (waiting) return; waiting = true; Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => { waiting = false; InvalidateVisual(); })); }
     protected override void OnRender(DrawingContext dc) {
         bool dark = page.Fur && page.Cat.Black; double w = ActualWidth, h = ActualHeight, off = page.VerticalOffset;
-        double row = page.Row, big = page.Big, k15 = page.Ring / 15, low = page.Base; Strokes(dc, dark, h, low, big);
+        double row = page.Row, big = page.Big, k15 = page.Ring / 15, low = page.Base; Strokes(dc, dark, h, big);
         if (page.Ruled) {
             var pen = new Pen(dark ? Shape.Grey(1, .2) : Shape.Grey(.1, page.Fur ? .2 : .17), 1) { DashStyle = new DashStyle(new[] { 3.5, 3.5 }, 0), DashCap = PenLineCap.Flat }; pen.Freeze();
             for (double y = Page.Top_ + low + row - 1.5 - Rules.Base(big) - off % row; y < h; y += row) dc.DrawLine(pen, new Point(Page.Left_ - 1, y), new Point(w - Page.Left_ + 1, y));
@@ -245,14 +245,14 @@ class Under : FrameworkElement {
         double all = page.ExtentHeight, see = page.ViewportHeight; if (Bar && all > see + 1 && see > 0) { double t = Math.Max(22, (h - 12) * see / all), y = 6 + (h - 12 - t) * off / Math.Max(1, all - see); dc.DrawRoundedRectangle(dark ? Shape.Grey(1, .35) : Shape.Grey(0, .22), null, new Rect(w - 8, y, 4, t), 2, 2); }
     }
     /// 螢光筆和底線畫在字的後面，像筆塗上去的
-    void Strokes(DrawingContext dc, bool dark, double h, double low, double big) {
-        var l = page.Looks; if (page.Composing || page.Text.Length != l.Length) return;   // 組字的時候字和樣子暫時對不上，選好字馬上補
+    void Strokes(DrawingContext dc, bool dark, double h, double big) {
+        var l = page.Looks; int head = Rules.TitleLength(page.Text); double up = page.FontFamily.Baseline / page.FontFamily.LineSpacing; if (page.Composing || page.Text.Length != l.Length) return;   // 組字的時候字和樣子暫時對不上，選好字馬上補
         foreach (bool mark in new[] { true, false }) for (int i = 0; i < l.Length;) {
             int n = mark ? Rules.MarkOf(l[i]) : Rules.UnderOf(l[i]), e = i + 1; while (e < l.Length && (mark ? Rules.MarkOf(l[e]) : Rules.UnderOf(l[e])) == n) e++;
             if (n > 0) foreach (var b in page.Boxes(i, e - i)) {
-                if (b.Bottom < 0 || b.Top > h) continue; double y = b.Top + (b.Height - page.Row) / 2 + low;
-                if (mark) { var c = Pens.Marks[n - 1]; c.A = (byte)(dark ? 128 : 184); dc.DrawRoundedRectangle(new SolidColorBrush(c), null, new Rect(b.X - 1.5, y - big * 1.04, b.Width + 3, big * 1.24), 3.5, 3.5); }
-                else dc.DrawLine(Shape.Line(new SolidColorBrush(Pens.Unders[n - 1]), big / 7), new Point(b.X + 1, y + big * .27), new Point(Math.Max(b.X + 1, b.Right - 1), y + big * .27));
+                if (b.Bottom < 0 || b.Top > h) continue; double y = b.Top + b.Height * up, z = i < head ? Rules.Title(big) : big;   // y：這幾個字的底，從字自己的外框算，每種字體才會一樣準
+                if (mark) { var c = Pens.Marks[n - 1]; c.A = (byte)(dark ? 128 : 184); dc.DrawRoundedRectangle(new SolidColorBrush(c), null, new Rect(b.X - 1.5, y - z * .98, b.Width + 3, z * 1.22), 3.5, 3.5); }
+                else dc.DrawLine(Shape.Line(new SolidColorBrush(Pens.Unders[n - 1]), big / 7), new Point(b.X + 1, y + z * .32), new Point(Math.Max(b.X + 1, b.Right - 1), y + z * .32));
             }
             i = e;
         }
