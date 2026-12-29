@@ -18,6 +18,10 @@ import UniformTypeIdentifiers
         if [.none, .noneSkipLast, .noneSkipFirst].contains(i.alphaInfo) { return false }
         let n = 96; var b = [UInt8](repeating: 0, count: n * n); return b.withUnsafeMutableBytes { p in guard let c = CGContext(data: p.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }; c.draw(i, in: CGRect(x: 0, y: 0, width: n, height: n)); return p.contains { $0 < 245 } }
     }
+    /// 中間那一段，從上面數下來到哪裡才有東西（0～0.6）
+    static func crown(_ i: CGImage) -> CGFloat {
+        let n = 50; var b = [UInt8](repeating: 0, count: n * n); return b.withUnsafeMutableBytes { p in guard let c = CGContext(data: p.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return 0 }; c.draw(i, in: CGRect(x: 0, y: 0, width: n, height: n)); return CGFloat((0..<30).first { y in (23..<27).contains { p[y * n + $0] > 128 } } ?? 0) / CGFloat(n) }
+    }
     /// 只解開畫面用得到的大小
     static func image(_ f: String, _ px: Int) -> CGImage? { CGImageSourceCreateWithURL(at(f) as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: px] as CFDictionary) } }
     static func data(_ f: String) -> Data? { try? Data(contentsOf: at(f)) }
@@ -34,32 +38,53 @@ import UniformTypeIdentifiers
     static let types: [NSPasteboard.PasteboardType] = [.fileURL, .png, .tiff, .init("public.jpeg"), .init("public.heic")] + NSFilePromiseReceiver.readableDraggedTypes.map { .init($0) }
 }
 
-/// 便簽上的一張圖。上面的貓爪是釘子：釘著的圖佔住那幾行，拿下釘子就能到處放
+/// 便簽上的一張圖。上面有個小東西釘著，釘著的圖佔住那幾行，拿下來就能到處放
 @MainActor final class Photo: NSView {
-    /// 圖的四周留給貓爪和把手
-    static let rim: CGFloat = 10
+    /// 圖的四周留給叉叉和把手，上面留給圖釘
+    static let rim: CGFloat = 10, top: CGFloat = 34
+    static func inner(_ f: CGRect) -> CGRect { CGRect(x: f.minX + rim, y: f.minY + top, width: f.width - rim * 2, height: f.height - rim - top) }
+    static func outer(_ r: CGRect) -> CGRect { CGRect(x: r.minX - rim, y: r.minY - top, width: r.width + rim * 2, height: r.height + rim + top) }
+    /// 測試存圖時不等動畫
+    static var still = false
     /// 影子往下。只有測試存圖時畫布是反的，才會改它
     static var down: CGFloat = -1
     /// 照片的白邊
     static let edge: CGFloat = 2.5
-    unowned let page: Page; var pic: Rules.Pic { didSet { if pic != oldValue { speak() } } }
+    unowned let page: Page; var pic: Rules.Pic { didSet { if pic != oldValue { speak(); ease() } } }
     private var image: CGImage?, px = 0, over = false, floating = false
-    init(_ p: Page, _ c: Rules.Pic) { page = p; pic = c; super.init(frame: .zero); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)); setAccessibilityElement(true); setAccessibilityRole(.image); speak() }
+    /// 釘好了幾成、摺角多大，還有正在動的計時器
+    private var held: CGFloat, crown: CGFloat = 0, corner: CGFloat = 9, tick: Timer?
+    private var pin: Pin { Pin(rawValue: Rules.pin(pic.file))! }
+    init(_ p: Page, _ c: Rules.Pic) { page = p; pic = c; held = c.line == nil ? 0 : 1; super.init(frame: .zero); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)); setAccessibilityElement(true); setAccessibilityRole(.image); speak() }
     required init?(coder: NSCoder) { nil }
     private func speak() { setAccessibilityLabel(T("picture")) }
     override var isFlipped: Bool { true }
     override var needsPanelToBecomeKey: Bool { false }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
-    var body: NSRect { bounds.insetBy(dx: Self.rim, dy: Self.rim) }
-    private var paw: NSRect { NSRect(x: bounds.midX - 11, y: Self.rim - 9, width: 22, height: 20) }
+    var body: NSRect { Self.inner(bounds) }
+    /// 圖釘在哪個高度。去背的圖上面常常是空的，要往下移到看得見的地方
+    private var brow: CGFloat { body.minY + body.height * crown }
+    /// 從那裡到便簽最上面還有多少，圖釘抬起來才不會被切掉
+    private var room: CGFloat { max(0, min(Self.top, frame.minY + brow) - 2) }
+    private var paw: NSRect { let up = pin.pose(0, room: room).y * (1 - held); return NSRect(x: bounds.midX - 14, y: brow - 11 - up, width: 28, height: 24 + up) }
     private var cross: NSRect { NSRect(x: body.maxX - 10, y: body.minY - 8, width: 18, height: 18) }
     private var grip: NSRect { NSRect(x: body.maxX - 18, y: body.maxY - 18, width: 23, height: 23) }
 
     /// 收起來、藏起來時把圖放掉，不佔記憶體
     func sleep() { image = nil; px = 0 }
+    /// 圖釘上下、摺角大小都慢慢變
+    private func ease() {
+        let to = (pic.line == nil ? CGFloat(0) : 1, over ? CGFloat(14) : 9); guard held != to.0 || corner != to.1 else { return }; needsDisplay = true
+        if Self.still || window?.isVisible != true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { tick?.invalidate(); tick = nil; (held, corner) = to; return }; guard tick == nil else { return }; var last = CACurrentMediaTime()
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in MainActor.assumeIsolated {
+            guard let self else { return t.invalidate() }; let now = CACurrentMediaTime(), d = min(0.05, now - last); last = now; func go(_ a: CGFloat, _ b: CGFloat, _ s: CGFloat) -> CGFloat { a < b ? min(b, a + d * s) : max(b, a - d * s) }
+            self.held = go(self.held, self.pic.line == nil ? 0 : 1, 3.6); self.corner = go(self.corner, self.over ? 14 : 9, 40); self.needsDisplay = true
+            if self.held == (self.pic.line == nil ? 0 : 1), self.corner == (self.over ? 14 : 9) { t.invalidate(); self.tick = nil }
+        } }; RunLoop.main.add(t, forMode: .common); tick = t
+    }
     private func load() {
-        let k = window?.backingScaleFactor ?? 2, need = Int((max(body.width, body.height) * k / 128).rounded(.up)) * 128; if image == nil || need > px || need * 2 < px { px = need; image = Pics.image(pic.file, need) }
+        let k = window?.backingScaleFactor ?? 2, need = Int((max(body.width, body.height) * k / 128).rounded(.up)) * 128; if image == nil || need > px || need * 2 < px { px = need; image = Pics.image(pic.file, need); if pic.file.hasSuffix(".png"), let image { crown = Pics.crown(image) } }
     }
     override func draw(_ r: NSRect) {
         guard let c = NSGraphicsContext.current?.cgContext else { return }; load(); let b = body, up: CGFloat = floating ? 1.5 : 1, line = b.insetBy(dx: Self.edge, dy: Self.edge)
@@ -67,35 +92,41 @@ import UniformTypeIdentifiers
         /// 只投影子：y 往下多少、多散、多深
         func cast(_ y: CGFloat, _ blur: CGFloat, _ a: CGFloat, _ f: () -> Void) { c.saveGState(); c.setShadow(offset: CGSize(width: 0, height: Self.down * y * up), blur: blur * up, color: CGColor(gray: 0, alpha: a)); f(); c.restoreGState() }
         func paint() { if let image { c.interpolationQuality = .high; c.translateBy(x: b.minX, y: b.maxY); c.scaleBy(x: 1, y: -1); c.draw(image, in: CGRect(origin: .zero, size: b.size)) } }
-        if pic.file.hasSuffix(".png") { cast(1.8, 4.5, 0.3, paint) } else {   // 去背的圖照它的形狀；其他的像一張沖好的照片：細白邊，上面釘住、下面微微翹起，所以影子在下半截比較重
-            c.setFillColor(.white); cast(3, 6.5, 0.3) { c.addPath(round(CGRect(x: b.minX + 4, y: b.midY, width: b.width - 8, height: b.height / 2 - 1), 3)); c.fillPath() }; cast(0.8, 2.2, 0.24) { c.addPath(round(b, 4)); c.fillPath() }
-            c.saveGState(); c.addPath(round(line, 2)); c.clip(); paint(); c.restoreGState()
+        let sticker = pic.file.hasSuffix(".png"), f = corner, tint = page.cat.collar
+        if sticker { cast(1.8, 4.5, 0.3, paint) } else {   // 去背的圖照它的形狀；其他的像一張沖好的照片：細白邊，上面釘住、下面微微翹起，所以影子在下半截比較重
+            let paper = Shape.loop([(b.minX, b.minY, 4), (b.maxX, b.minY, 4), (b.maxX, b.maxY - f, 1), (b.maxX - f, b.maxY, 1), (b.minX, b.maxY, 4)])
+            c.setFillColor(.white); cast(3, 6.5, 0.3) { c.addPath(round(CGRect(x: b.minX + 4, y: b.midY, width: b.width - 8 - f * 0.6, height: b.height / 2 - 1), 3)); c.fillPath() }; cast(0.8, 2.2, 0.24) { c.addPath(paper); c.fillPath() }
+            c.saveGState(); c.addPath(paper); c.clip(); c.saveGState(); c.addPath(round(line, 2)); c.clip(); paint(); c.restoreGState()
+            // 右下角微微摺起來，拉它就能改大小
+            let flap = Shape.loop([(b.maxX, b.maxY - f, 0.5), (b.maxX - f, b.maxY, 0.5), (b.maxX - f, b.maxY - f, f * 0.28)]); c.saveGState(); c.setShadow(offset: .zero, blur: 3.5, color: CGColor(gray: 0, alpha: 0.42)); c.addPath(flap); c.fillPath(); c.restoreGState()
+            c.addPath(flap); c.clip(); c.drawLinearGradient(CGGradient(colorsSpace: nil, colors: [CGColor(gray: 1, alpha: 1), CGColor(gray: 0.97, alpha: 1), CGColor(gray: 0.84, alpha: 1)] as CFArray, locations: [0, 0.55, 1])!, start: CGPoint(x: b.maxX - f, y: b.maxY - f), end: CGPoint(x: b.maxX - f / 2, y: b.maxY - f / 2), options: []); c.restoreGState()
         }
-        let tint = page.cat.collar
-        if pic.line != nil || over {   // 釘著：實心的貓爪；沒釘：滑過去才看得到空心的，點一下釘住
-            c.saveGState(); c.translateBy(x: bounds.midX, y: paw.midY - 0.5); c.scaleBy(x: 1.36, y: -1.36); c.setShadow(offset: CGSize(width: 0, height: Self.down), blur: 2, color: CGColor(gray: 0, alpha: 0.35)); c.setLineJoin(.round)
-            let on = pic.line != nil; c.beginTransparencyLayer(auxiliaryInfo: nil); c.setLineWidth(2.4); c.setStrokeColor(on ? .white : tint); c.addPath(Shape.paw); c.strokePath(); c.setFillColor(on ? tint : .white); c.addPath(Shape.paw); c.fillPath(); c.endTransparencyLayer(); c.restoreGState()
+        if held > 0 || over {   // 釘著：夾住、戳進去；沒釘：滑過去才看得到，整個浮在上面
+            let q = pin.pose(held, room: room), high = 1 - held; c.saveGState(); c.translateBy(x: b.midX, y: brow - q.y); c.scaleBy(x: 1, y: -1); c.rotate(by: q.a)
+            pin.draw(c, page.cat, behind: q.held ? CGRect(x: -b.width / 2, y: -b.height - q.y, width: b.width, height: b.height) : nil, shadow: (Self.down * (1 + 2 * high), 2 + 3 * high, 0.35)); c.restoreGState()
         }
         guard over else { return }
-        // 叉叉是白底一圈項圈色；把手和便簽右下角一樣是兩條斜線，描白邊，什麼照片上都看得到
+        // 叉叉是白底一圈項圈色
         func shade(_ f: () -> Void) { c.saveGState(); c.setShadow(offset: CGSize(width: 0, height: Self.down), blur: 2, color: CGColor(gray: 0, alpha: 0.35)); c.beginTransparencyLayer(auxiliaryInfo: nil); f(); c.endTransparencyLayer(); c.restoreGState() }
         let x = CGPoint(x: cross.midX, y: cross.midY), o = CGRect(x: x.x - 7.5, y: x.y - 7.5, width: 15, height: 15); c.setLineCap(.round); c.setStrokeColor(tint); shade { c.setFillColor(.white); c.fillEllipse(in: o); c.setLineWidth(1.8); c.strokeEllipse(in: o.insetBy(dx: 0.9, dy: 0.9)) }
         for s in [CGFloat(-1), 1] { c.move(to: CGPoint(x: x.x - 2.2, y: x.y - 2.2 * s)); c.addLine(to: CGPoint(x: x.x + 2.2, y: x.y + 2.2 * s)) }; c.setLineWidth(1.6); c.strokePath()
-        let g = CGMutablePath(); for d in [CGFloat(4.5), 9.5] { g.move(to: CGPoint(x: b.maxX - 4.5 - d, y: b.maxY - 4.5)); g.addLine(to: CGPoint(x: b.maxX - 4.5, y: b.maxY - 4.5 - d)) }
+        guard sticker else { return }; let g = CGMutablePath()   // 去背的圖沒有角可以摺，把手是兩條斜線，描白邊
+        for d in [CGFloat(4.5), 9.5] { g.move(to: CGPoint(x: b.maxX - 4.5 - d, y: b.maxY - 4.5)); g.addLine(to: CGPoint(x: b.maxX - 4.5, y: b.maxY - 4.5 - d)) }
         shade { for (k, w) in [(CGColor.white, CGFloat(4)), (tint, 1.8)] { c.addPath(g); c.setStrokeColor(k); c.setLineWidth(w); c.strokePath() } }
     }
 
     // MARK: 滑鼠
 
-    func hover(_ on: Bool) { over = on; needsDisplay = true }
-    override func mouseEntered(with e: NSEvent) { hover(true) }
+    func hover(_ on: Bool) { guard on != over else { return }; over = on; needsDisplay = true; ease() }
+    override func mouseEntered(with e: NSEvent) { mouseMoved(with: e) }
     override func mouseExited(with e: NSEvent) { hover(false); toolTip = nil }
     override func mouseMoved(with e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil); if !over { hover(true) }
+        let p = convert(e.locationInWindow, from: nil); hover(body.insetBy(dx: -Self.rim, dy: -Self.rim).contains(p) || paw.contains(p)); guard touches(p) else { toolTip = nil; return }
         if grip.contains(p) { NSCursor.frameResize(position: .bottomRight, directions: .all).set(); toolTip = nil } else if cross.contains(p) { NSCursor.pointingHand.set(); toolTip = T("picDelete") } else if paw.contains(p) { NSCursor.pointingHand.set(); toolTip = pic.line == nil ? T("pin") : T("unpin") } else { NSCursor.openHand.set(); toolTip = nil }
     }
     override func cursorUpdate(with e: NSEvent) {}
-    override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); return !isHidden && (body.contains(q) || paw.contains(q) || cross.contains(q) || grip.contains(q)) ? self : nil }
+    private func touches(_ q: NSPoint) -> Bool { body.contains(q) || (pic.line != nil || over) && paw.contains(q) || cross.contains(q) || grip.contains(q) }
+    override func hitTest(_ p: NSPoint) -> NSView? { !isHidden && touches(convert(p, from: superview)) ? self : nil }
     private func spot() -> NSPoint { page.convert(window!.convertPoint(fromScreen: Sheet.mouse()), from: nil) }
     override func mouseDown(with e: NSEvent) {
         Pens.hide(); page.tidy(); let p = convert(e.locationInWindow, from: nil), a = page.convert(e.locationInWindow, from: nil), was = body.size, at = frame, resizing = grip.contains(p), pressed = [cross, paw].first { $0.contains(p) }; var moved = false, w = was.width, d = CGPoint.zero
@@ -111,7 +142,7 @@ import UniformTypeIdentifiers
     }
     override func menu(for e: NSEvent) -> NSMenu? {
         let m = NSMenu(); func add(_ s: String, _ a: Selector) { m.addItem(withTitle: s, action: a, keyEquivalent: "").target = self }
-        add(pic.line == nil ? T("pin") : T("unpinShort"), #selector(turn)); add(T("picWide"), #selector(widen)); m.addItem(.separator()); add(T("picCopy"), #selector(copyIt)); add(T("picDelete"), #selector(away)); return m
+        add(pic.line == nil ? T("pin") : T("unpin"), #selector(turn)); add(T("picWide"), #selector(widen)); m.addItem(.separator()); add(T("picCopy"), #selector(copyIt)); add(T("picDelete"), #selector(away)); return m
     }
     @objc private func turn() { page.pin(self) }
     @objc private func widen() { page.widen(self) }
@@ -160,7 +191,7 @@ extension Page {
     }
     private func put(_ p: Rules.Pic, _ r: CGRect, _ o: NSPoint) {
         let v = photos.first { $0.pic.file == p.file } ?? { let v = Photo(self, p); photos.append(v); addSubview(v); return v }(); v.pic = p
-        let f = r.offsetBy(dx: o.x, dy: o.y).insetBy(dx: -Photo.rim, dy: -Photo.rim); if v.frame != f { v.frame = f }; v.needsDisplay = true
+        let f = Photo.outer(r.offsetBy(dx: o.x, dy: o.y)); if v.frame != f { v.frame = f }; v.needsDisplay = true
     }
 
     /// 圖有變動：可以復原
@@ -178,7 +209,7 @@ extension Page {
     func remove(_ v: Photo) { set(pics.filter { $0.file != v.pic.file }) }
     /// 拿下釘子：留在原地，下面的字補上來。再點一下釘回最近的一行
     func pin(_ v: Photo) {
-        let r = v.frame.insetBy(dx: Photo.rim, dy: Photo.rim), o = textContainerOrigin
+        let r = Photo.inner(v.frame), o = textContainerOrigin
         edit(v) { if $0.line == nil { $0.line = near(r.minY - o.y); $0.x = 0; $0.y = 0 } else { $0.line = nil; $0.w = r.width; $0.h = r.height; $0.x = r.minX - o.x; $0.y = r.minY - o.y } }
     }
     private func near(_ y: CGFloat) -> Int { bottoms.enumerated().min { abs($0.1 - y) < abs($1.1 - y) }?.0 ?? 0 }
@@ -189,11 +220,11 @@ extension Page {
     func widen(_ v: Photo) { let full = v.pic.w >= wide - 1, w = full ? small[v.pic.file] ?? wide / 2 : wide; if !full { small[v.pic.file] = v.pic.w }; edit(v) { $0.h = $0.h * w / $0.w; $0.w = w; if $0.line == nil { $0.x = min($0.x, wide - w) } } }
     /// 拖著走。釘著的圖會換到別行，畫一條線告訴你放開會在哪一行下面
     func carry(_ v: Photo, to p: CGPoint) {
-        let o = textContainerOrigin, z = v.body.size, r = CGRect(x: min(max(o.x, p.x + Photo.rim), o.x + wide - z.width), y: min(max(o.y, p.y + Photo.rim), max(bounds.height, visibleRect.maxY) - z.height * 0.4), width: z.width, height: z.height)
-        v.setFrameOrigin(NSPoint(x: r.minX - Photo.rim, y: r.minY - Photo.rim)); aim = v.pic.line == nil ? nil : near(r.minY - o.y); needsDisplay = true; if v.pic.line != nil { v.alphaValue = 0.8 }
+        let o = textContainerOrigin, z = v.body.size, r = CGRect(x: min(max(o.x, p.x + Photo.rim), o.x + wide - z.width), y: min(max(o.y, p.y + Photo.top), max(bounds.height, visibleRect.maxY) - z.height * 0.4), width: z.width, height: z.height)
+        v.setFrameOrigin(NSPoint(x: r.minX - Photo.rim, y: r.minY - Photo.top)); aim = v.pic.line == nil ? nil : near(r.minY - o.y); needsDisplay = true; if v.pic.line != nil { v.alphaValue = 0.8 }
     }
     func drop(_ v: Photo) {
-        let r = v.frame.insetBy(dx: Photo.rim, dy: Photo.rim), o = textContainerOrigin; v.alphaValue = 1; guard let n = aim else { return edit(v) { $0.w = r.width; $0.h = r.height; $0.x = r.minX - o.x; $0.y = r.minY - o.y } }
+        let r = Photo.inner(v.frame), o = textContainerOrigin; v.alphaValue = 1; guard let n = aim else { return edit(v) { $0.w = r.width; $0.h = r.height; $0.x = r.minX - o.x; $0.y = r.minY - o.y } }
         aim = nil; var l = pics; guard let i = l.firstIndex(where: { $0.file == v.pic.file }) else { return }; var p = l.remove(at: i); p.line = n
         let at = l.firstIndex { q in q.line == n && photos.first { $0.pic.file == q.file }.map { $0.frame.midX > r.midX } == true } ?? l.count; l.insert(p, at: at); set(l)   // 同一行有好幾張，照左右排
     }

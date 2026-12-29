@@ -91,15 +91,23 @@ enum Shape {
         CATransaction.commit()
     }
 
-    /// 小貓頭的影子，顏色由畫面決定
-    static func shade(_ side: CGFloat) -> NSImage {
-        let i = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in guard let c = NSGraphicsContext.current?.cgContext else { return false }; let k = (side - 1) / 90; c.addPath(head(at: CGPoint(x: 0.5, y: side / 2 + 8 * k), k)); c.setFillColor(.black); c.fillPath(); return true }; i.isTemplate = true; return i
+    /// 長長的貓，從 0 拉到 l，腳踩在 1.5。身體有多長就是多清楚
+    static func long(_ c: CGContext, _ cat: Cat, _ l: CGFloat, wink: Bool = false) {
+        let line = cat == .black ? CGColor(gray: 1, alpha: 0.16) : CGColor(gray: 0, alpha: 0.28), dark = cat == .siamese ? cat.mark : cat.paper
+        func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> CGPath { CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerWidth: r, cornerHeight: r, transform: nil) }
+        func put(_ p: CGPath, _ f: CGColor) { c.addPath(p); c.setStrokeColor(line); c.setLineWidth(1.2); c.strokePath(); c.addPath(p); c.setFillColor(f); c.fillPath() }
+        let t = CGMutablePath(); t.move(to: CGPoint(x: 7, y: 11)); t.addCurve(to: CGPoint(x: 3.2, y: 21.5), control1: CGPoint(x: 1.5, y: 12), control2: CGPoint(x: 1, y: 17)); put(t.copy(strokingWithWidth: 3.4, lineCap: .round, lineJoin: .round, miterLimit: 1), dark)
+        for x in [6.2, 11, l - 17, l - 12.2] { put(bar(x, 1.5, 3.8, 8, 1.9), dark) }; let body = bar(4.5, 5, l - 14.5, 11.5, 5.7); put(body, cat.paper)
+        c.saveGState(); c.addPath(body); c.clip(); c.setLineCap(.round)
+        if cat == .orange || cat == .grey { c.setStrokeColor(cat.mark); c.setLineWidth(1.9); for x in stride(from: CGFloat(10), to: l - 12, by: 5) { c.move(to: CGPoint(x: x, y: 17)); c.addLine(to: CGPoint(x: x, y: 12.6)) }; c.strokePath() }
+        if cat == .calico { for (i, x) in stride(from: CGFloat(8), to: l, by: 17).enumerated() { c.setFillColor(i % 2 == 0 ? cat.mark : CGColor(srgbRed: 0.33, green: 0.32, blue: 0.36, alpha: 1)); c.fillEllipse(in: CGRect(x: x, y: i % 2 == 0 ? 10 : 11.5, width: 11, height: 9)) } }
+        c.restoreGState(); icon(cat, 25, wink: wink).draw(in: CGRect(x: l - 25, y: 3.2, width: 25, height: 25))
     }
     /// 選單和提示裡的小貓頭
-    static func icon(_ cat: Cat, _ side: CGFloat) -> NSImage {
+    static func icon(_ cat: Cat, _ side: CGFloat, wink shut: Bool = false) -> NSImage {
         NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
             guard let c = NSGraphicsContext.current?.cgContext else { return false }
-            let k = (side - 1) / 90, o = CGPoint(x: 0.5, y: side / 2 + 8 * k), l = CALayer(), (f, _) = face(cat, k, alone: true)
+            let k = (side - 1) / 90, o = CGPoint(x: 0.5, y: side / 2 + 8 * k), l = CALayer(), (f, eye) = face(cat, k, alone: true); if shut { wink(eye, true) }
             c.addPath(head(at: o, k)); c.setFillColor(cat.paper); c.fillPath()
             if cat != .black { c.addPath(head(at: o, k)); c.setStrokeColor(CGColor(gray: 0, alpha: 0.16)); c.setLineWidth(0.6); c.strokePath() }
             f.position = o; l.addSublayer(f); l.render(in: c); return true

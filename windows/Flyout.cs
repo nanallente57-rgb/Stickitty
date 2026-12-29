@@ -81,11 +81,16 @@ static class Options {
         var g = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Center, Margin = new Thickness(0, 1, 0, 4) }; var l = Faces.Here; if (!l.Contains(on)) on = "";
         foreach (string x in l) { string id = x; g.Children.Add(new Pick(new Border { Margin = new Thickness(1, 2, 1, 2), CornerRadius = new CornerRadius(8.5), BorderThickness = new Thickness(2), BorderBrush = id == on ? tint : Brushes.Transparent, Padding = new Thickness(1.5), Child = new Border { Width = 38, Height = 27, CornerRadius = new CornerRadius(6), Background = Brushes.White, BorderBrush = Shape.Grey(0, .14), BorderThickness = new Thickness(1), Child = new TextBlock { Text = T("font.sample"), FontFamily = Faces.Of(id), FontSize = 16, Foreground = Shape.Grey(.16, 1), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } } }, Faces.Name(id), () => pick(id))); } return g;
     }
-    /// 選大小：七隻由小到大的貓坐成一排，選到的那隻醒著
+    /// 選字的大小：腳印就是貓寫的字，由小到大七個
     public static UIElement SizeRow(string label, double on, Cat cat, Action<double> pick) {
-        var d = new DockPanel { Margin = new Thickness(label == "" ? 4 : 10, 1, 6, 1), LastChildFill = false, Height = 31 }; if (label != "") d.Children.Add(new TextBlock { Text = label, Foreground = Look.Ink, VerticalAlignment = VerticalAlignment.Center }); var g = new StackPanel { Orientation = Orientation.Horizontal }; DockPanel.SetDock(g, label != "" ? Dock.Right : Dock.Left); d.Children.Add(g); on = Rules.Size(on, 0);
-        for (int i = 0; i < Rules.Sizes.Length; i++) { double z = Rules.Sizes[i], k = 14 + i * 2; g.Children.Add(new Pick(new Border { Width = k + 3, Height = 31, Background = Brushes.Transparent, Child = new Image { Source = z == on ? cat.Icon(k) : Cat.Shade(k), Width = k, Height = k, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 5 - k * .2) } }, z + "", () => pick(z))); }   // 圖示的下巴下面有空，往下挪才會坐在同一條線上
+        var d = new DockPanel { Margin = new Thickness(label == "" ? 4 : 10, 1, 6, 1), LastChildFill = false, Height = 30 }; if (label != "") d.Children.Add(new TextBlock { Text = label, Foreground = Look.Ink, VerticalAlignment = VerticalAlignment.Center }); var g = new StackPanel { Orientation = Orientation.Horizontal }; DockPanel.SetDock(g, label != "" ? Dock.Right : Dock.Left); d.Children.Add(g); on = Rules.Size(on, 0); var wide = new[] { 8.5, 10.5, 12.5, 14.5, 17, 19.5, 22.5 };
+        for (int i = 0; i < Rules.Sizes.Length; i++) { double z = Rules.Sizes[i]; g.Children.Add(new Pick(new Border { Width = wide[i] + 6, Height = 30, Background = Brushes.Transparent, Child = new Print(wide[i], z == on ? cat.Collar : Shape.Grey(Look.Dark ? 1 : 0, .2), i % 2 == 0 ? 6 : -6) }, z + "", () => pick(z))); }
         return d;
+    }
+    /// 一個腳印，w 是寬
+    class Print : FrameworkElement {
+        readonly Brush ink; readonly double turn; public Print(double w, Brush b, double a) { ink = b; turn = a; Width = w; Height = w * .8; HorizontalAlignment = HorizontalAlignment.Center; VerticalAlignment = VerticalAlignment.Bottom; Margin = new Thickness(0, 0, 0, 5); }
+        protected override void OnRender(DrawingContext dc) { var b = Cat.Paw.Bounds; double k = Width / b.Width; dc.PushTransform(new RotateTransform(turn, Width / 2, Height / 2)); dc.PushTransform(new MatrixTransform(k, 0, 0, -k, Width / 2 - (b.X + b.Width / 2) * k, Height / 2 + (b.Y + b.Height / 2) * k)); dc.DrawGeometry(ink, null, Cat.Paw); dc.Pop(); dc.Pop(); }
     }
     /// 一鍵排隊排成什麼樣子：一排、一列、照上次
     public static UIElement Ways(Cat cat, Action again) {
@@ -105,22 +110,27 @@ static class Options {
         }
     }
     static UIElement Fade(Sheet s) {
-        var d = new DockPanel { Margin = new Thickness(10, 3, 8, 3) }; d.Children.Add(new TextBlock { Text = T("opacity"), Foreground = Look.Ink, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }); d.Children.Add(new Paws(s.Note.Alpha, s.Note.Cat.Collar, s.Fade)); return d;
+        var d = new DockPanel { Margin = new Thickness(10, 1, 8, 1) }; d.Children.Add(new TextBlock { Text = T("opacity"), Foreground = Look.Ink, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }); d.Children.Add(new LongCat(s.Note.Alpha, s.Note.Cat, s.Fade)); return d;
     }
 }
-/// 調透明度：一排貓腳印，越多越清楚，一個是 5％；方向鍵也能調
-class Paws : FrameworkElement {
-    public const int Count = 15; const double Least = .3; double value; readonly Brush tint; readonly Action<double> change;
-    public Paws(double v, Brush c, Action<double> f) { value = v; tint = c; change = f; Height = 24; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; ToolTip = T("paws"); System.Windows.Automation.AutomationProperties.SetName(this, T("opacity")); }
-    public int Steps { get { return Math.Min(Count, Math.Max(1, (int)Math.Round((value - Least) / .05) + 1)); } }
-    public void Set(int n) { double v = Math.Round(Least + .05 * (Math.Min(Count, Math.Max(1, n)) - 1), 2); if (Math.Abs(v - value) < .001) return; value = v; InvalidateVisual(); change(v); }
-    void At(MouseEventArgs e) { Set((int)Math.Floor(e.GetPosition(this).X / Math.Max(1, ActualWidth) * Count) + 1); }
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { Focus(); CaptureMouse(); At(e); e.Handled = true; } protected override void OnMouseMove(MouseEventArgs e) { if (IsMouseCaptured) At(e); } protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { ReleaseMouseCapture(); }
-    protected override void OnKeyDown(KeyEventArgs e) { if (e.Key == Key.Left || e.Key == Key.Right) { Set(Steps + (e.Key == Key.Left ? -1 : 1)); e.Handled = true; } }
-    protected override void OnRender(DrawingContext dc) {
-        double step = ActualWidth / Count; int n = Steps; dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight));
-        for (int i = 0; i < Count; i++) { double a = i % 2 == 0 ? 7 : 28; dc.PushOpacity(i < n ? 1 : .22); dc.PushTransform(new TranslateTransform((i + .5) * step, ActualHeight / 2 + (i % 2 == 0 ? -2 : 2))); dc.PushTransform(new RotateTransform(a)); dc.PushTransform(new ScaleTransform(.92, -.92)); dc.DrawGeometry(tint, null, Cat.Paw); dc.Pop(); dc.Pop(); dc.Pop(); dc.Pop(); }
+/// 調透明度：抓著貓頭往右拉，貓就變長。牠佔整條的幾成，便簽就有幾成清楚；普通長度的貓剛好是 20％。方向鍵也能調
+class LongCat : FrameworkElement {
+    public const double Least = .2; public double Value { get; private set; } readonly Cat cat; readonly Action<double> change; double hold;
+    static readonly DependencyProperty ShownProperty = DependencyProperty.Register("Shown", typeof(double), typeof(LongCat), new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender));
+    public LongCat(double v, Cat c, Action<double> f) { Value = v; cat = c; change = f; SetValue(ShownProperty, v); Height = 28; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, T("opacity")); }
+    /// glide：點在遠處時慢慢長過去
+    public void Set(double v, bool glide = false) {
+        v = Math.Round(Math.Min(1, Math.Max(Least, v > .975 ? 1 : v)), 2); if (v != Value) { Value = v; change(v); } double from = (double)GetValue(ShownProperty); BeginAnimation(ShownProperty, null); SetValue(ShownProperty, v);
+        if (glide && !global::Glide.Still) BeginAnimation(ShownProperty, new System.Windows.Media.Animation.DoubleAnimation(from, v, TimeSpan.FromSeconds(.22)) { EasingFunction = new System.Windows.Media.Animation.CubicEase(), FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
     }
+    /// 抓住貓頭就跟著手走；點別的地方，貓頭會過來
+    public void Grab(double x) { double w = Math.Max(1, ActualWidth), l = w * Value; bool head = x >= l - 27 && x <= l + 4; hold = head ? l - x : 12; if (!head) Set((x + hold) / w, true); }
+    public void Pull(double x) { Set((x + hold) / Math.Max(1, ActualWidth)); }
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { Focus(); CaptureMouse(); Grab(at = e.GetPosition(this).X); InvalidateVisual(); e.Handled = true; } double at;
+    protected override void OnMouseMove(MouseEventArgs e) { double x = e.GetPosition(this).X; if (IsMouseCaptured && x != at) { at = x; Pull(x); } }
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { ReleaseMouseCapture(); } protected override void OnLostMouseCapture(MouseEventArgs e) { InvalidateVisual(); }
+    protected override void OnKeyDown(KeyEventArgs e) { if (e.Key == Key.Left || e.Key == Key.Right) { Set(Value + (e.Key == Key.Left ? -.05 : .05)); e.Handled = true; } }
+    protected override void OnRender(DrawingContext dc) { dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight)); dc.DrawRoundedRectangle(Shape.Grey(Look.Dark ? 1 : 0, .1), null, new Rect(4, 14.5, Math.Max(0, ActualWidth - 6), 4), 2, 2); cat.Long(dc, Math.Max(30, ActualWidth * (double)GetValue(ShownProperty)), IsMouseCaptured); }
 }
 
 /// 收起來的貓頭旁邊的小字：這是哪一張

@@ -35,6 +35,10 @@ static class Pics {
         if (s.Format == PixelFormats.Bgr24 || s.Format == PixelFormats.Bgr32 || s.Format == PixelFormats.Gray8 || s.Format == PixelFormats.Rgb24 || s.Format == PixelFormats.Cmyk32) return false; double k = Math.Min(1, 96.0 / Math.Max(s.PixelWidth, s.PixelHeight));
         var b = new FormatConvertedBitmap(new TransformedBitmap(s, new ScaleTransform(Math.Max(k, 1.0 / s.PixelWidth), Math.Max(k, 1.0 / s.PixelHeight))), PixelFormats.Bgra32, null, 0); var p = new byte[b.PixelWidth * b.PixelHeight * 4]; b.CopyPixels(p, b.PixelWidth * 4, 0); return Enumerable.Range(0, p.Length / 4).Any(i => p[i * 4 + 3] < 245);
     }
+    /// 中間那一段，從上面數下來到哪裡才有東西（0～0.6）
+    public static double Crown(BitmapSource s) {
+        var b = new FormatConvertedBitmap(s, PixelFormats.Bgra32, null, 0); int w = b.PixelWidth, h = b.PixelHeight, x = w * 46 / 100, n = Math.Max(1, w * 8 / 100); var p = new byte[n * h * 4]; b.CopyPixels(new Int32Rect(x, 0, n, h), p, n * 4, 0); for (int y = 0; y < h * 6 / 10; y++) for (int i = 0; i < n; i++) if (p[(y * n + i) * 4 + 3] > 128) return (double)y / h; return 0;
+    }
     /// 只解開畫面用得到的大小
     public static BitmapSource Image(string f, int wide) { try { var b = Data(f); if (b == null) return null; var i = new BitmapImage(); i.BeginInit(); i.CacheOption = BitmapCacheOption.OnLoad; if (wide > 0) i.DecodePixelWidth = Math.Min(wide, Open(b).PixelWidth); i.StreamSource = new MemoryStream(b); i.EndInit(); i.Freeze(); return i; } catch { return null; } }
 
@@ -62,42 +66,65 @@ static class Pics {
     }
 }
 
-/// 便簽上的一張圖。上面的貓爪是釘子：釘著的圖佔住那幾行，拿下釘子就能到處放
+/// 便簽上的一張圖。上面有個小東西釘著，釘著的圖佔住那幾行，拿下來就能到處放
 class Photo : Canvas {
-    /// 照片的白邊
-    const double Edge = 2.5;
-    readonly Page page; Pic pic; readonly Border lift = new Border(), back = new Border(), card = new Border(); readonly Image cut = new Image { Stretch = Stretch.Fill }; readonly Knob paw, cross, grip; int px; bool over, floating, dressed;
+    /// 照片的白邊；圖釘那一格在照片上緣上面留多高
+    const double Edge = 2.5, Top_ = 34;
+    readonly Page page; Pic pic; readonly Border lift = new Border(); readonly System.Windows.Shapes.Path back = new System.Windows.Shapes.Path(), card = new System.Windows.Shapes.Path(); readonly Image cut = new Image { Stretch = System.Windows.Media.Stretch.Fill }; readonly Knob pin, cross, grip; int px; double crown; bool over, floating, dressed;
+    /// 釘好了幾成（0～1）、摺角多大：都會慢慢變
+    static readonly DependencyProperty HeldProperty = DependencyProperty.Register("Held", typeof(double), typeof(Photo), new PropertyMetadata(0.0, (o, e) => ((Photo)o).Hang())), CornerProperty = DependencyProperty.Register("Corner", typeof(double), typeof(Photo), new PropertyMetadata(9.0, (o, e) => ((Photo)o).Bend()));
+    double Held { get { return (double)GetValue(HeldProperty); } } double Corner { get { return (double)GetValue(CornerProperty); } }
     public Pic Pic { get { return pic; } set { bool same = dressed && (pic.Line == null) == (value.Line == null); pic = value; if (!same) Dress(); } }
     /// 圖在頁面上的框（從文字的左上角算）
     public Rect Box { get { return new Rect(GetLeft(this), GetTop(this), Width, Height); } }
     public Photo(Page p, Pic c) {
-        page = p; pic = c; Cursor = Cursors.SizeAll; lift.CornerRadius = new CornerRadius(3); back.CornerRadius = new CornerRadius(4); card.CornerRadius = new CornerRadius(2); lift.Background = back.Background = Brushes.White; SetLeft(lift, 4); SetLeft(card, Edge); SetTop(card, Edge); RenderOptions.SetBitmapScalingMode(cut, BitmapScalingMode.HighQuality);
-        paw = new Knob(24, DrawPaw) { Cursor = Cursors.Hand }; cross = new Knob(18, DrawCross) { Cursor = Cursors.Hand }; grip = new Knob(23, DrawGrip) { Cursor = Cursors.SizeNWSE }; foreach (var e in new UIElement[] { lift, back, card, cut, paw, cross, grip }) Children.Add(e); lift.IsHitTestVisible = back.IsHitTestVisible = false; Speak();
+        page = p; pic = c; Cursor = Cursors.SizeAll; lift.CornerRadius = new CornerRadius(3); lift.Background = back.Fill = Brushes.White; SetLeft(lift, 4); RenderOptions.SetBitmapScalingMode(cut, BitmapScalingMode.HighQuality);
+        pin = new Knob(40, 66, DrawPin, () => { double up = Up; return new Rect(6, Top_ - 11 - up, 28, 24 + up); }) { Cursor = Cursors.Hand }; cross = new Knob(18, 18, DrawCross) { Cursor = Cursors.Hand }; grip = new Knob(23, 23, DrawGrip) { Cursor = Cursors.SizeNWSE }; foreach (var e in new UIElement[] { lift, back, card, cut, pin, cross, grip }) Children.Add(e); SetValue(HeldProperty, c.Line == null ? 0.0 : 1.0); lift.IsHitTestVisible = back.IsHitTestVisible = false; Speak();
         MouseEnter += delegate { Hover(true); }; MouseLeave += delegate { Hover(false); }; MouseLeftButtonDown += Down; MouseRightButtonUp += (s, e) => { e.Handled = true; Menu().Open(new Point(Native.Cursor().X / Native.Scale, Native.Cursor().Y / Native.Scale)); };
     }
-    public void Speak() { System.Windows.Automation.AutomationProperties.SetName(this, T("picture")); cross.ToolTip = T("picDelete"); paw.ToolTip = pic.Line == null ? T("pin") : T("unpin"); }
+    public void Speak() { System.Windows.Automation.AutomationProperties.SetName(this, T("picture")); cross.ToolTip = T("picDelete"); pin.ToolTip = pic.Line == null ? T("pin") : T("unpin"); }
     bool Cut { get { return pic.File.EndsWith(".png"); } }
     /// 去背的圖照它的形狀；其他的像一張沖好的照片：細白邊，上面釘住、下面微微翹起，所以影子在下半截比較重
     void Dress() {
         dressed = true; double up = floating ? 1.5 : 1; Func<double, double, double, Effect> cast = (y, blur, a) => new DropShadowEffect { ShadowDepth = y * up, BlurRadius = blur * up, Opacity = a, Direction = 270, RenderingBias = RenderingBias.Performance };
-        if (Cut) cut.Effect = cast(1.8, 6, .32); else { lift.Effect = cast(3, 8, .32); back.Effect = cast(.8, 3.5, .26); } lift.Visibility = back.Visibility = card.Visibility = Cut ? Visibility.Collapsed : Visibility.Visible; Hover(over); Speak();
+        if (Cut) cut.Effect = cast(1.8, 6, .32); else { lift.Effect = cast(3, 8, .32); back.Effect = cast(.8, 3.5, .26); } lift.Visibility = back.Visibility = card.Visibility = Cut ? Visibility.Collapsed : Visibility.Visible; Go(HeldProperty, pic.Line == null ? 0 : 1, .28); Hang(); Hover(over); Speak();
     }
-    /// 釘著：實心的貓爪；沒釘：滑過去才看得到空心的，點一下釘住
-    public void Hover(bool on) { over = on; cross.Visibility = grip.Visibility = on ? Visibility.Visible : Visibility.Hidden; paw.Visibility = on || pic.Line != null ? Visibility.Visible : Visibility.Hidden; foreach (var k in new[] { paw, cross, grip }) k.InvalidateVisual(); }
+    void Go(DependencyProperty p, double to, double secs) {
+        double from = (double)GetValue(p); if (from == to) return; BeginAnimation(p, null); SetValue(p, to); if (!global::Glide.Still && IsVisible) BeginAnimation(p, new System.Windows.Media.Animation.DoubleAnimation(from, to, TimeSpan.FromSeconds(secs)) { FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+    }
+    /// 釘著的一直看得到；沒釘的滑過去才出現，點一下釘住。照片的摺角一直在，去背的圖沒有角可以摺，滑過去才有把手
+    public void Hover(bool on) { over = on; cross.Visibility = on ? Visibility.Visible : Visibility.Hidden; grip.Visibility = on || !Cut ? Visibility.Visible : Visibility.Hidden; pin.Visibility = on || pic.Line != null ? Visibility.Visible : Visibility.Hidden; Go(CornerProperty, on ? 14 : 9, .13); foreach (var k in new[] { pin, cross, grip }) k.InvalidateVisual(); }
     public void Put(Rect r) {
-        SetLeft(this, r.X); SetTop(this, r.Y); Width = r.Width; Height = r.Height; foreach (var e in new FrameworkElement[] { back, cut }) { e.Width = r.Width; e.Height = r.Height; } card.Width = r.Width - 2 * Edge; card.Height = r.Height - 2 * Edge; SetTop(lift, r.Height / 2); lift.Width = r.Width - 8; lift.Height = r.Height / 2 - 1; SetLeft(paw, r.Width / 2 - 12); SetTop(paw, -11); SetLeft(cross, r.Width - 10); SetTop(cross, -8); SetLeft(grip, r.Width - 18); SetTop(grip, r.Height - 18); Load(); var b = card.Background as ImageBrush; if (b != null) b.Viewbox = new Rect(Edge / r.Width, Edge / r.Height, 1 - 2 * Edge / r.Width, 1 - 2 * Edge / r.Height);
+        SetLeft(this, r.X); SetTop(this, r.Y); Width = r.Width; Height = r.Height; cut.Width = r.Width; cut.Height = r.Height; SetTop(lift, r.Height / 2); lift.Height = r.Height / 2 - 1; SetLeft(cross, r.Width - 10); SetTop(cross, -8); SetLeft(grip, r.Width - 18); SetTop(grip, r.Height - 18); Load(); SetLeft(pin, r.Width / 2 - 20); SetTop(pin, r.Height * crown - Top_); Bend(); Hang(); var b = card.Fill as ImageBrush; if (b != null) b.Viewbox = new Rect(Edge / r.Width, Edge / r.Height, 1 - 2 * Edge / r.Width, 1 - 2 * Edge / r.Height);
+    }
+    /// 照片的形狀：右下角微微摺起來
+    void Bend() {
+        if (Cut || double.IsNaN(Width)) return; double w = Width, h = Height, f = Corner, e = Edge, g = Math.Max(.6, f - 2 * e); lift.Width = Math.Max(1, w - 8 - f * .6);
+        back.Data = Shape.Loop(0, 0, 4, w, 0, 4, w, h - f, 1, w - f, h, 1, 0, h, 4); card.Data = Shape.Loop(e, e, 2, w - e, e, 2, w - e, h - e - g, .2, w - e - g, h - e, .2, e, h - e, 2); grip.InvalidateVisual();
     }
     /// 收起來、藏起來時把圖放掉，不佔記憶體
-    public void Sleep() { card.Background = null; cut.Source = null; px = 0; }
-    void Load() { if (!page.IsVisible) return; int need = (int)Math.Ceiling(Width * Native.Scale / 128) * 128; if (px >= need && px <= need * 2) return; px = need; var i = Pics.Image(pic.File, need); if (Cut) cut.Source = i; else { var b = new ImageBrush(i) { Stretch = Stretch.Fill }; RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality); card.Background = b; } }
-
-    void DrawPaw(DrawingContext dc) {
-        bool on = pic.Line != null; var tint = page.Cat.Collar; Action<double, Brush, Brush> put = (y, line, fill) => { dc.PushTransform(new MatrixTransform(1.36, 0, 0, -1.36, 12, 11.5 + y)); dc.DrawGeometry(null, Shape.Line(line, 2.4), Cat.Paw); if (fill != null) dc.DrawGeometry(fill, null, Cat.Paw); dc.Pop(); };
-        dc.PushOpacity(.24); put(1.2, Brushes.Black, null); dc.Pop(); put(0, on ? Brushes.White : tint, on ? tint : Brushes.White);
+    public void Sleep() { card.Fill = null; cut.Source = null; px = 0; }
+    void Load() {
+        if (!page.IsVisible) return; int need = (int)Math.Ceiling(Width * Native.Scale / 128) * 128; if (px >= need && px <= need * 2) return; px = need; var i = Pics.Image(pic.File, need); if (Cut) { cut.Source = i; if (i != null) crown = Pics.Crown(i); } else { var b = new ImageBrush(i) { Stretch = System.Windows.Media.Stretch.Fill }; RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality); card.Fill = b; }
     }
-    /// 叉叉是白底一圈項圈色；把手和便簽右下角一樣是兩條斜線，描白邊，什麼照片上都看得到
+
+    Pin Kind { get { return Pin.All[Rules.Pin(pic.File)]; } }
+    /// 圖釘到便簽最上面還有多少，抬起來才不會被切掉
+    double Room { get { double y = GetTop(this); return Math.Max(0, Math.Min(Top_, (double.IsNaN(y) ? 0 : y) + Page.Top_ + Height * crown) - 2); } }
+    double Up { get { double y, a; bool held; Kind.Pose(0, Room, out y, out a, out held); return y * (1 - Held); } }
+    /// 抬得越高，影子越遠
+    void Hang() { double high = 1 - Held; pin.Effect = new DropShadowEffect { ShadowDepth = 1 + 2 * high, BlurRadius = 3 + 4 * high, Opacity = .36, Direction = 270, RenderingBias = RenderingBias.Performance }; pin.InvalidateVisual(); }
+    void DrawPin(DrawingContext dc) {
+        double y, a; bool held; Kind.Pose(Held, Room, out y, out a, out held); dc.PushTransform(new MatrixTransform(1, 0, 0, -1, 20, Top_ - y)); dc.PushTransform(new RotateTransform(a * 180 / Math.PI)); Kind.Draw(dc, page.Cat, held && !Cut ? new Rect(-Width / 2, -Height - y, Width, Height) : Rect.Empty); dc.Pop(); dc.Pop();
+    }
+    /// 叉叉是白底一圈項圈色
     void DrawCross(DrawingContext dc) { dc.DrawEllipse(Shape.Grey(0, .2), null, new Point(9, 10), 7.8, 7.8); dc.DrawEllipse(Brushes.White, new Pen(page.Cat.Collar, 1.8), new Point(9, 9), 6.6, 6.6); var p = Shape.Line(page.Cat.Collar, 1.6); foreach (int s in new[] { -1, 1 }) dc.DrawLine(p, new Point(6.8, 9 - 2.2 * s), new Point(11.2, 9 + 2.2 * s)); }
-    void DrawGrip(DrawingContext dc) { Action<double, Pen> put = (y, p) => { foreach (double d in new[] { 4.5, 9.5 }) dc.DrawLine(p, new Point(13.5 - d, 13.5 + y), new Point(13.5, 13.5 - d + y)); }; dc.PushOpacity(.2); put(1, Shape.Line(Brushes.Black, 4)); dc.Pop(); put(0, Shape.Line(Brushes.White, 4)); put(0, Shape.Line(page.Cat.Collar, 1.8)); }
+    /// 摺起來的那一小塊，拉它就能改大小。去背的圖改用兩條斜線，和便簽右下角一樣
+    void DrawGrip(DrawingContext dc) {
+        if (Cut) { Action<double, Pen> put = (y, p) => { foreach (double d in new[] { 4.5, 9.5 }) dc.DrawLine(p, new Point(13.5 - d, 13.5 + y), new Point(13.5, 13.5 - d + y)); }; dc.PushOpacity(.2); put(1, Shape.Line(Brushes.Black, 4)); dc.Pop(); put(0, Shape.Line(Brushes.White, 4)); put(0, Shape.Line(page.Cat.Collar, 1.8)); return; }
+        double c = 18, f = Corner; var flap = Shape.Loop(c, c - f, .5, c - f, c, .5, c - f, c - f, f * .28); dc.PushClip(Shape.Loop(-9, -9, .1, c, -9, .1, c, c - f, .1, c - f, c, .1, -9, c, .1)); foreach (double w in new[] { 1.4, 3, 5 }) dc.DrawGeometry(null, Shape.Line(Shape.Grey(0, .06), w), flap);
+        var g = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(c - f, c - f), EndPoint = new Point(c - f / 2, c - f / 2) }; g.GradientStops.Add(new GradientStop(Colors.White, 0)); g.GradientStops.Add(new GradientStop(Color.FromRgb(247, 247, 247), .55)); g.GradientStops.Add(new GradientStop(Color.FromRgb(214, 214, 214), 1)); dc.DrawGeometry(g, null, flap); dc.Pop();
+    }
 
     // ── 滑鼠 ──
 
@@ -111,16 +138,16 @@ class Photo : Canvas {
         bool up = false; MouseEventHandler go = (s, m) => move(m), lost = null; MouseButtonEventHandler done = (s, m) => { m.Handled = true; move(m); up = true; ReleaseMouseCapture(); };
         lost = delegate {
             MouseMove -= go; MouseLeftButtonUp -= done; LostMouseCapture -= lost; bool end = floating; floating = false; Panel.SetZIndex(this, 0); Dress(); if (!IsMouseOver) Hover(false);
-            if (moved && resizing) page.Resized(this); else if (end) page.Land(this); else if (up && !moved) { if (pressed == cross) page.Remove(this); else if (pressed == paw) page.Pin(this); else if (e.ClickCount == 2) page.Widen(this); }
+            if (moved && resizing) page.Resized(this); else if (end) page.Land(this); else if (up && !moved) { if (pressed == cross) page.Remove(this); else if (pressed == pin) page.Pin(this); else if (e.ClickCount == 2) page.Widen(this); }
         };
         MouseMove += go; MouseLeftButtonUp += done; LostMouseCapture += lost;
     }
     public Flyout Menu() {
-        return new Flyout(190, 10, true).Item(pic.Line == null ? T("pin") : T("unpinShort"), "", () => page.Pin(this)).Item(T("picWide"), "", () => page.Widen(this)).Line().Item(T("picCopy.win"), "", () => { try { Clipboard.SetImage(Pics.Image(pic.File, 0)); } catch { } }).Item(T("picDelete"), "", () => page.Remove(this));
+        return new Flyout(190, 10, true).Item(pic.Line == null ? T("pin") : T("unpin"), "", () => page.Pin(this)).Item(T("picWide"), "", () => page.Widen(this)).Line().Item(T("picCopy.win"), "", () => { try { Clipboard.SetImage(Pics.Image(pic.File, 0)); } catch { } }).Item(T("picDelete"), "", () => page.Remove(this));
     }
-    /// 貓爪、叉叉、把手：各自有提示和游標
+    /// 圖釘、叉叉、把手：各自有提示和游標。zone 是碰得到的範圍，沒說就是整塊
     class Knob : FrameworkElement {
-        readonly Action<DrawingContext> draw; public Knob(double side, Action<DrawingContext> d) { draw = d; Width = Height = side; }
-        protected override void OnRender(DrawingContext dc) { dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, Width, Height)); draw(dc); }
+        readonly Action<DrawingContext> draw; readonly Func<Rect> zone; public Knob(double w, double h, Action<DrawingContext> d, Func<Rect> z = null) { draw = d; zone = z; Width = w; Height = h; }
+        protected override void OnRender(DrawingContext dc) { dc.DrawRectangle(Brushes.Transparent, null, zone != null ? zone() : new Rect(0, 0, Width, Height)); draw(dc); }
     }
 }

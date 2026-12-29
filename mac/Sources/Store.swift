@@ -28,7 +28,7 @@ final class Note: Codable {
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self); id = try c.decode(String.self, forKey: .id); text = try c.decode(String.self, forKey: .text)
         func get<T: Decodable>(_ k: CodingKeys, _ v: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? v }
-        cat = get(.cat, .white); look = get(.look, .card); lines = get(.lines, false); alpha = min(1, max(0.3, get(.alpha, 1))); top = get(.top, true); folded = get(.folded, false)
+        cat = get(.cat, .white); look = get(.look, .card); lines = get(.lines, false); alpha = min(1, max(LongCat.least, get(.alpha, 1))); top = get(.top, true); folded = get(.folded, false)
         x = get(.x, 0); y = get(.y, 0); w = get(.w, 250); h = get(.h, 218); made = get(.made, Date()); changed = get(.changed, Date()); gone = try? c.decodeIfPresent(Date.self, forKey: .gone)
         styles = get(.styles, []); pictures = get(.pictures, []).filter { $0.file.hasPrefix(id + ".") && !$0.file.contains("/") && $0.w >= 1 && $0.h >= 1 && $0.w < 9999 && $0.h < 9999 }; font = get(.font, ""); size = min(60, max(8, get(.size, Rules.normal))); line = (try? c.decodeIfPresent(Seat.self, forKey: .line)) ?? nil
     }

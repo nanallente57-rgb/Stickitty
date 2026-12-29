@@ -99,7 +99,7 @@ import AppKit
     @objc func leaveLine() { line?.drop(self); keep() }
     @objc func asRow() { line?.lay(.row) }
     @objc func asColumn() { line?.lay(.column) }
-    func fade(_ a: Double) { note.alpha = min(1, max(0.3, a)); alphaValue = note.alpha; Store.later(note) }
+    func fade(_ a: Double) { note.alpha = min(1, max(LongCat.least, a)); alphaValue = note.alpha; Store.later(note) }
     @objc func toggleTop() { note.top.toggle(); float(); orderFrontRegardless(); Store.save(note) }
     func copyAll() { guard !note.empty else { return }; view.page.copyAll(); view.copied() }
     @objc func another() { Sheet.fresh() }
@@ -168,7 +168,7 @@ import AppKit
     /// 拷貝好了：圖示變成勾，貓眨一下
     func copied() { tools[3].flash(.check); hello(0) }
     /// 換成現在的語言
-    func speak() { for (t, s) in zip(tools, [T("tip.delete"), T("tip.more"), T("fold"), T("copyAll"), T("tip.todo", "⇧⌘L")]) { t.toolTip = s; t.setAccessibilityLabel(s) }; page.setAccessibilityLabel(T("content")); page.needsDisplay = true; count(); place() }
+    func speak() { for (t, s) in zip(tools, [T("delete"), T("tip.more"), T("fold"), T("copyAll"), T("tip.todo", "⇧⌘L")]) { t.toolTip = s; t.setAccessibilityLabel(s) }; page.setAccessibilityLabel(T("content")); page.needsDisplay = true; count(); place() }
     private func count() { let s = Rules.sum(note.text); label.stringValue = Words.left(s.left, s.done); let t = note.empty ? T("note") : note.name; sheet.title = t; setAccessibilityLabel(T("noteNamed", t)) }
 
     /// 眨一下眼；滑鼠在上面時一直瞇著

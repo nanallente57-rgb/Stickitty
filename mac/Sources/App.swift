@@ -64,7 +64,7 @@ import AppKit
     @objc private func turn() { Sheet.hideAll(!Sheet.hidden) }
     @objc private func rescue(_ i: NSMenuItem) { if let n = i.representedObject as? Note { Sheet.rescue(n) } }
     @objc func clear() {
-        let n = Store.bin, a = NSAlert(); a.messageText = T("emptyAsk", n.count); a.informativeText = T("emptySay", Rules.daysInBin); a.addButton(withTitle: T("emptyYes")).hasDestructiveAction = true; a.addButton(withTitle: T("cancel")); NSApp.activate()
+        let n = Store.bin, a = NSAlert(); a.messageText = T("emptyAsk", n.count); a.informativeText = T("emptySay"); a.addButton(withTitle: T("emptyYes")).hasDestructiveAction = true; a.addButton(withTitle: T("cancel")); NSApp.activate()
         if a.runModal() == .alertFirstButtonReturn { n.forEach(Store.erase) }
     }
     @objc private func settings() { SettingsWindow.show() }

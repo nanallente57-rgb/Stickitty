@@ -1,5 +1,8 @@
-// 把 mac/Sources/Cat.swift 畫的貓匯出成 cats.json 給 Windows 版用。改了貓就重跑 zsh shared/export.sh
+// 把 mac/Sources/Cat.swift 畫的貓、Pins.swift 畫的圖釘匯出成 cats.json 給 Windows 版用。改了貓就重跑 zsh shared/export.sh
 import AppKit
+/// 貓的名字從文字表拿（正體）
+let names = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "words.json"))) as! [String: [String]]
+func T(_ k: String) -> String { names[k]![0] }
 func f(_ x: CGFloat) -> String { let r = (x * 1000).rounded() / 1000; return r == r.rounded() ? "\(Int(r))" : "\(r)" }
 func svg(_ p: CGPath) -> String {
     var s = ""; p.applyWithBlock { let e = $0.pointee, q = e.points; func z(_ i: Int) -> String { f(q[i].x) + "," + f(q[i].y) }
@@ -16,6 +19,7 @@ func piece(_ l: CAShapeLayer, eye: Bool = false) -> [String: Any] {
         var d: [String: Any] = ["id": c.rawValue, "name": c.name, "paper": hex(c.paper), "words": hex(c.words), "ink": hex(c.ink), "collar": hex(c.collar)]
         d["coat"] = (coat.sublayers ?? []).map { piece($0 as! CAShapeLayer) }; d["face"] = a.sublayers!.dropFirst().map { piece($0 as! CAShapeLayer, eye: $0 === e) }; cats.append(d); Shape.wink(e, true); wink = svg(e.path!)
     }
-    let all: [String: Any] = ["cats": cats, "clip": clip, "head": svg(Shape.head), "wink": wink, "paw": svg(Shape.paw)]
+    let pins: [[String: Any]] = Pin.allCases.map { n in ["tilt": Double(n.tilt), "low": Double(n.box.minY), "high": Double(n.box.maxY), "parts": n.parts.map { q -> [String: Any] in var d: [String: Any] = ["d": svg(q.d), "w": Double(q.w), "ink": q.ink.rawValue]; if q.back { d["back"] = true }; if q.edge { d["edge"] = true }; if q.wire { d["wire"] = true }; return d }] }
+    let all: [String: Any] = ["cats": cats, "pins": pins, "clip": clip, "head": svg(Shape.head), "wink": wink, "paw": svg(Shape.paw)]
     try! JSONSerialization.data(withJSONObject: all, options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]).write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
 } }

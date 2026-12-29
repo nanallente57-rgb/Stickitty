@@ -73,7 +73,7 @@ class Sheet : Window {
     }
     void Count() { string t; int a, b; Rules.Sum(Note.Text, out t, out a, out b); label.Text = Words.Left(a, b); Title = Note.Empty ? T("note") : Note.Name; System.Windows.Automation.AutomationProperties.SetName(this, T("noteNamed", Title)); }
     /// 換成現在的語言
-    public void Speak() { FontFamily = Words.Font; var w = new[] { T("tip.delete"), T("tip.more"), T("fold"), T("copyAll.win"), T("tip.todo", "Ctrl+Shift+L") }; for (int i = 0; i < w.Length; i++) tools[i].Say(w[i]); Page.Speak(); Count(); Arrange_(); }
+    public void Speak() { FontFamily = Words.Font; var w = new[] { T("delete"), T("tip.more"), T("fold"), T("copyAll.win"), T("tip.todo", "Ctrl+Shift+L") }; for (int i = 0; i < w.Length; i++) tools[i].Say(w[i]); Page.Speak(); Count(); Arrange_(); }
     public void Hello(int after = 350, int last = 280) { After(after, () => { face.Wink(true); After(last, () => { if (!over) face.Wink(false); }); }); }
     static void After(int ms, Action f) { if (ms == 0) { f(); return; } var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) }; t.Tick += delegate { t.Stop(); f(); }; t.Start(); }
 
@@ -102,7 +102,7 @@ class Sheet : Window {
     /// 放了圖之後便簽太矮：往下長到看得到，下面沒位子就往上挪，最多 560
     void Rise() { Page.UpdateLayout(); double need = Page.ExtentHeight - Page.ViewportHeight; if (need < 1) return; var p = Where; var v = Native.Area(p); double h = Math.Min(Math.Max(Note.H, Math.Min(560, v.Height - 8)), Note.H + need); Top = Math.Min(p.Y, Math.Max(v.Bottom - 4, p.Y + Note.H) - h) - Pad; Height = h + Pad * 2; Keep(); UpdateLayout(); }
     public void LeaveLine() { if (Team != null) Team.Drop(this); Keep(); }
-    public void Fade(double a) { Note.Alpha = Math.Min(1, Math.Max(.3, a)); Opacity = Note.Alpha; Store.Later(Note); }
+    public void Fade(double a) { Note.Alpha = Math.Min(1, Math.Max(LongCat.Least, a)); Opacity = Note.Alpha; Store.Later(Note); }
     public void ToggleTop() { Note.Top = !Note.Top; Topmost = Note.Top; Store.Save(Note); }
     /// 丟掉；有內容的先放進「最近刪除的」
     public void Discard() { var r = new Rect(Left + Pad, Top + Pad, W_, H_); Bubble.Hide_(); Pens.Hide(); Glide.Stop(this); if (Team != null) Team.Drop(this); All.Remove(this); Close(); if (Note.Empty) Store.Erase(Note); else { Note.Gone = DateTime.UtcNow; Store.Save(Note); Toast.Show_(Note, r); } }
