@@ -99,7 +99,7 @@
   "wordsSay": ["每一張一起換。只換一張的話，按那張的「…」。", "每一张一起换。只换一张的话，按那张的「…」。", "This changes every note. For just one, press ••• on that note.", "ここで変えると、すべてのふせんが変わります。1枚だけなら、そのふせんの「…」から。"],
   "heads": ["貓頭", "猫头", "Cat heads", "猫の顔"],
   "snap": ["拖到旁邊就靠在一起", "拖到旁边就靠在一起", "Snap together when dragged close", "近づけるとくっつく"],
-  "snapSay": ["上下左右都能靠，也能擠進兩隻中間。拖一隻，靠在一起的都跟著走；按住 {0} 拖，只帶走那一隻。往螢幕邊一甩，整群就貼著邊排好：左右是一列，上下是一排。", "上下左右都能靠，也能挤进两只中间。拖一只，靠在一起的都跟着走；按住 {0} 拖，只带走那一只。往屏幕边一甩，整群就贴着边排好：左右是一列，上下是一排。", "They snap on any side, or squeeze in between two others. Drag one and the group follows. Hold {0} to take just that one out. Flick them toward a screen edge and they line up along it: a column at the sides, a row at the top or bottom.", "上下左右どこにでもくっつき、2匹のあいだにも入れます。1匹を引っぱると、くっついた猫がみんな動きます。{0} を押しながらだと、その猫だけ連れ出せます。画面の端へ放ると、端に沿って並びます。左右なら縦、上下なら横に一列です。"],
+  "snapSay": ["上下左右都能靠，也能擠進兩隻中間。拖一隻，靠在一起的都跟著走；按住 {0} 拖，只帶走那一隻。往螢幕邊一甩，整群就貼著邊排好。", "上下左右都能靠，也能挤进两只中间。拖一只，靠在一起的都跟着走；按住 {0} 拖，只带走那一只。往屏幕边一甩，整群就贴着边排好。", "They snap on any side, or squeeze in between two others. Drag one and the group follows. Hold {0} to take just that one out. Flick them toward a screen edge and they line up along it.", "上下左右どこにでもくっつき、2匹のあいだにも入れます。1匹を引っぱると、くっついた猫がみんな動きます。{0} を押しながらだと、その猫だけ連れ出せます。画面の端へ放ると、端に沿って並びます。"],
   "lineUpAs": ["全部收好排隊時，排成", "全部收好排队时，排成", "“Fold and Line Up All” makes", "「ぜんぶ畳んで並べる」の並び方"],
   "asRow": ["一排", "一排", "A row", "横一列"],
   "asColumn": ["一列", "一列", "A column", "縦一列"],
