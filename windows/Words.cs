@@ -15,7 +15,7 @@ static class Words {
         all = ((Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(s)).ToDictionary(p => p.Key, p => ((object[])p.Value).Cast<string>().ToArray()); Now = 2;
     }
     /// 設定裡選的，或照系統的語言猜；四種以外的用英文
-    public static void Refresh() { int i = Array.IndexOf(Codes, Prefs.Get("lang", "")); Now = i >= 0 ? i : Guess(CultureInfo.CurrentUICulture.Name); font = null; }
+    public static void Refresh() { int i = Array.IndexOf(Codes, Prefs.Get("lang", "")); Now = i >= 0 ? i : Guess(CultureInfo.CurrentUICulture.Name); font = null; Faces.Forget(); }
     public static int Guess(string s) { s = s.ToLowerInvariant(); if (s.StartsWith("zh")) return !s.Contains("hans") && (s.Contains("hant") || s.EndsWith("-tw") || s.EndsWith("-hk") || s.EndsWith("-mo")) ? 0 : 1; return s.StartsWith("ja") ? 3 : 2; }
     /// 同一個漢字，各地的寫法不同，所以字型跟著語言
     public static FontFamily Font { get { return font ?? (font = new FontFamily("Segoe UI, " + new[] { "Microsoft JhengHei UI, Microsoft JhengHei, Yu Gothic UI, Microsoft YaHei UI", "Microsoft YaHei UI, Microsoft YaHei, Microsoft JhengHei UI, Yu Gothic UI", "Microsoft JhengHei UI, Microsoft YaHei UI, Yu Gothic UI", "Yu Gothic UI, Meiryo UI, Microsoft JhengHei UI, Microsoft YaHei UI" }[Now] + ", PMingLiU")); } }

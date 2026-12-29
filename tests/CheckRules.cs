@@ -1,4 +1,4 @@
-using System; using System.Collections.Generic; using System.IO; using System.Text; using System.Web.Script.Serialization;
+using System; using System.Collections.Generic; using System.IO; using System.Linq; using System.Text; using System.Web.Script.Serialization;
 static class T { static int Main(string[] a) {
     Console.OutputEncoding = new UTF8Encoding(false); var l = new JavaScriptSerializer().Deserialize<List<Dictionary<string, string>>>(File.ReadAllText(a[0])); int bad = 0;
     foreach (var c in l) {
@@ -8,6 +8,9 @@ static class T { static int Main(string[] a) {
             case "enter": got = put(Rules.Enter(s, at, len)); break; case "plain": got = put(Rules.Enter(s, at, len, true)); break; case "type": got = put(Rules.Edit(s, at, len, c["arg"])); break;
             case "back": got = put(len > 0 ? Rules.Edit(s, at, len, "") : Rules.Edit(s, at - 1, 1, "")); break; case "del": got = put(Rules.Edit(s, at, len > 0 ? len : 1, "")); break;
             case "list": got = put(Rules.List(s, at, len)); break; case "tick": var k = Rules.Tick(s, at); got = k == null ? raw : put(k.Value); break;
+            case "looks": got = string.Join(";", Rules.Runs(Rules.Looks(raw.Split(';').Select(z => { var w = z.Split(new[] { ' ' }, 3); return new Run_(int.Parse(w[0]), int.Parse(w[1]), w[2]); }), int.Parse(c["arg"]))).Select(r => r.At + " " + r.Len + " " + r.Look)); break;
+            case "size": var v = raw.Split(' '); double q = Rules.Size(double.Parse(v[0]), int.Parse(v[1])); got = q + " " + Rules.Row(q) + " " + Rules.Base(q) + " " + Rules.Title(q); break;
+            case "snap": Func<string, Group> g = z => { var w = z.Split(' '); return new Group { X = double.Parse(w[0]), Y = double.Parse(w[1]), Count = int.Parse(w[2]), Way = w.Length > 3 ? w[3] : null }; }; var o = Rules.Snap(g(raw), c["arg"].Split(';').Select(g).ToList()); got = o == null ? "-" : o.Group + " " + o.At + " " + o.Way + " " + o.X + " " + o.Y; break;
             case "sum": Rules.Sum(raw, out title, out x, out y); got = title + "/" + x + "/" + y; break; case "title": got = Rules.TitleLength(raw).ToString(); break; case "copy": got = Rules.ForCopy(raw); break;
         }
         if (got != want) { bad++; Console.WriteLine("✗ " + c["name"] + "\n  要 " + want.Replace("\n", "⏎") + "\n  得 " + got.Replace("\n", "⏎")); }

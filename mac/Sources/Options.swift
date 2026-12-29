@@ -9,6 +9,7 @@ import SwiftUI
         func add(_ t: String, _ a: Selector, _ k: String = "", on: Bool = false) { let x = m.addItem(withTitle: t, action: a, keyEquivalent: k); x.target = s; x.state = on ? .on : .off }
         row(Looks(sheet: s, cat: s.note.cat)); m.addItem(.separator())
         add(T("onTop"), #selector(Sheet.toggleTop), on: s.note.top); add(s.note.folded ? T("open") : T("fold"), #selector(Sheet.fold), "w"); if !s.note.empty { add(T("copyAll"), #selector(Sheet.copyAll)) }
+        if let l = s.line { m.addItem(.separator()); if s.note.folded { add(l.way == .row ? T("toColumn") : T("toRow"), #selector(Sheet.turnLine)) }; add(T("leaveLine"), #selector(Sheet.leaveLine)) }
         m.addItem(.separator()); add(T("another"), #selector(Sheet.another), "n"); add(T("delete"), #selector(Sheet.discard)); return m
     }
 
@@ -19,6 +20,7 @@ import SwiftUI
             VStack(spacing: 0) {
                 Cats(on: cat) { cat = $0; sheet.wear($0) }
                 if !sheet.note.folded { Papers(sheet: sheet, cat: cat, look: sheet.note.look, lines: sheet.note.lines) }
+                if !sheet.note.folded { Faces(sheet: sheet, cat: cat, on: sheet.note.face); HStack(spacing: 8) { Text(T("size")).font(.system(size: 13)).fixedSize(); Spacer(minLength: 0); Sizes(cat: cat, on: sheet.note.size) { sheet.type(size: $0) } }.padding(.horizontal, 14).padding(.vertical, 2) }
                 HStack(spacing: 8) { Text(T("opacity")).font(.system(size: 13)); Trail(sheet: sheet, cat: cat).frame(height: 22) }.padding(.horizontal, 14).padding(.vertical, 5)
             }
         }
@@ -61,6 +63,35 @@ import SwiftUI
                     Text(s).font(.system(size: 11)).foregroundStyle(on ? .primary : .secondary)
                 }.contentShape(.rect)
             }.buttonStyle(.plain).accessibilityLabel(s).accessibilityAddTraits(on ? .isSelected : [])
+        }
+    }
+}
+/// 選字體：每一格就用那種字體寫
+struct Faces: View {
+    let sheet: Sheet, cat: Cat; @State var on: Face
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Face.allCases, id: \.self) { f in
+                Button { on = f; sheet.type(f) } label: {
+                    VStack(spacing: 3) {
+                        Text(Face.sample).font(Font(f.font(17) as CTFont)).lineLimit(1).fixedSize().frame(width: 38, height: 26).background(.white, in: .rect(cornerRadius: 6)).foregroundStyle(Color(white: 0.16)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.black.opacity(0.14), lineWidth: 0.5)).padding(2.5).overlay(RoundedRectangle(cornerRadius: 8.5).strokeBorder(on == f ? cat.accent : .clear, lineWidth: 2))
+                        Text(f.name).font(.system(size: 11)).foregroundStyle(on == f ? .primary : .secondary).lineLimit(1).fixedSize()
+                    }.frame(width: 45).contentShape(.rect)
+                }.buttonStyle(.plain).accessibilityLabel(f.name).accessibilityAddTraits(on == f ? .isSelected : [])
+            }
+        }.padding(.vertical, 4)
+    }
+}
+/// 選大小：一排由小到大的字
+struct Sizes: View {
+    let cat: Cat; @State var on: Double; let pick: (Double) -> Void
+    var body: some View {
+        let now = Rules.size(on, 0)
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            ForEach(Array(Rules.sizes.enumerated()), id: \.0) { i, z in
+                Button { on = z; pick(z) } label: { Text("A").font(.system(size: 9.5 + CGFloat(i) * 1.7, weight: now == z ? .bold : .regular, design: .rounded)).foregroundStyle(now == z ? AnyShapeStyle(cat.tint) : AnyShapeStyle(.primary.opacity(0.45))).frame(width: 21, height: 24, alignment: .bottom).contentShape(.rect) }
+                    .buttonStyle(.plain).help("\(Int(z))").accessibilityLabel("\(Int(z))").accessibilityAddTraits(now == z ? .isSelected : [])
+            }
         }
     }
 }

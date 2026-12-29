@@ -26,6 +26,9 @@ static class Native {
     public static Point Cursor() { P p; GetCursorPos(out p); return new Point(p.X, p.Y); }
     public static Rect Box(Window w) { R r; GetWindowRect(new WindowInteropHelper(w).Handle, out r); return new Rect(r.L, r.T, r.Rt - r.L, r.B - r.T); }
     public static void Place(Window w, Rect r) { SetWindowPos(new WindowInteropHelper(w).Handle, IntPtr.Zero, (int)Math.Round(r.X), (int)Math.Round(r.Y), (int)Math.Round(r.Width), (int)Math.Round(r.Height), 0x14); }
+    /// 排到另一個視窗的正後面，不搶鍵盤、不動位置
+    public static void Behind(Window w, Window front) { SetWindowPos(new WindowInteropHelper(w).Handle, new WindowInteropHelper(front).Handle, 0, 0, 0, 0, 0x13); }
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k); public static bool Shift { get { return GetAsyncKeyState(0x10) < 0; } }
     public static bool Mine(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p == System.Diagnostics.Process.GetCurrentProcess().Id; }
     public static bool Usable(IntPtr h) { return h != IntPtr.Zero && IsWindowVisible(h) && !Mine(h); }
     /// 整個桌面用一種縮放比例換算（WPF 的 Left、Top 也是這樣算）

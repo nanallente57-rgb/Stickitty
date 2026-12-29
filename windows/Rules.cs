@@ -77,4 +77,62 @@ static class Rules {
     }
     /// 拷貝到別的地方時，圓圈後面空一格比較好讀
     public static string ForCopy(string s) { return string.Join("\n", s.Split('\n').Select(x => x != "" && IsMark(x[0]) ? x[0] + " " + x.Substring(1) : x)); }
+
+    // ── 字的樣子 ──
+
+    /// 每個字的樣子收成一個數字：1 粗、2 斜、再來三個位元是螢光筆、再三個是底線（0 沒有，1 起是第幾種顏色）
+    public const int Bold = 1, Slant = 2; public static readonly string[] Marks = { "yellow", "pink", "green", "blue" }, Unders = { "red", "orange", "green", "blue" };
+    public static int MarkOf(int k) { return k >> 2 & 7; } public static int UnderOf(int k) { return k >> 5 & 7; } public static int Marked(int k, int n) { return k & ~28 | n << 2; } public static int Undered(int k, int n) { return k & ~224 | n << 5; }
+    /// 存檔時寫成字：「bold mark-yellow」。看不懂的字跳過
+    public static string Say(int k) { var l = new List<string>(); if ((k & Bold) != 0) l.Add("bold"); if ((k & Slant) != 0) l.Add("italic"); if (MarkOf(k) > 0) l.Add("mark-" + Marks[MarkOf(k) - 1]); if (UnderOf(k) > 0) l.Add("line-" + Unders[UnderOf(k) - 1]); return string.Join(" ", l); }
+    public static int Hear(string s) {
+        int k = 0, n; foreach (string w in s.Split(' ')) if (w == "bold") k |= Bold; else if (w == "italic") k |= Slant; else if (w.StartsWith("mark-") && (n = Array.IndexOf(Marks, w.Substring(5))) >= 0) k = Marked(k, n + 1); else if (w.StartsWith("line-") && (n = Array.IndexOf(Unders, w.Substring(5))) >= 0) k = Undered(k, n + 1);
+        return k;
+    }
+    public static List<Run_> Runs(IList<int> l) { var o = new List<Run_>(); for (int i = 0; i < l.Count;) { int e = i + 1; while (e < l.Count && l[e] == l[i]) e++; if (l[i] != 0) o.Add(new Run_(i, e - i, Say(l[i]))); i = e; } return o; }
+    /// 攤成一個字一個數字；檔案被改過、超出文字的部分不管
+    public static int[] Looks(IEnumerable<Run_> r, int count) {
+        var l = new int[count]; foreach (var x in r) { int k = Hear(x.Look); for (long i = Math.Max(0, x.At), e = Math.Min(count, (long)x.At + x.Len); i < e; i++) l[i] = (l[i] | k) & 3 | (MarkOf(k) > 0 ? k : l[i]) & 28 | (UnderOf(k) > 0 ? k : l[i]) & 224; } return l;
+    }
+    /// 一段字換成另一段之後，新的每個字是什麼樣子：只是加減圓圈的行照舊，其他用正在用的樣子
+    public static List<int> Carry(string old, IList<int> looks, string now, int pen) {
+        var a = old.Split('\n'); var b = now.Split('\n'); var o = new List<int>(); int at = 0;
+        for (int i = 0; i < b.Length; i++) {
+            if (i > 0) o.Add(0); int m = b[i] != "" && IsMark(b[i][0]) ? 1 : 0; string body = b[i].Substring(m); if (m > 0) o.Add(0); bool keep = false; int k = 0;
+            if (a.Length == b.Length) { k = a[i] != "" && IsMark(a[i][0]) ? 1 : 0; keep = a[i].Substring(k) == body; } for (int j = 0; j < body.Length; j++) o.Add(keep ? looks[at + k + j] : pen); if (a.Length == b.Length) at += a[i].Length + 1;
+        }
+        return o;
+    }
+
+    // ── 字的大小 ──
+
+    public static readonly double[] Sizes = { 12, 14, 16, 18, 21, 24, 28 }; public const double Normal = 14; static double Round(double x) { return Math.Floor(x + .5); }
+    public static double Size(double s, int step) { int i = Enumerable.Range(0, Sizes.Length).OrderBy(n => Math.Abs(Sizes[n] - s)).First(); return Sizes[Math.Min(Sizes.Length - 1, Math.Max(0, i + step))]; }
+    /// 一行多高、字的底在哪、標題多大
+    public static double Row(double s) { return Round(s * 1.5 + 5); } public static double Base(double s) { return Round(Row(s) - s * .5 - 1); } public static double Title(double s) { return Round(s * 8 / 7); }
+
+    // ── 貓頭排隊 ──
+
+    /// 橫的一排是 "row"、直的一列是 "column"。位置都從左上角算
+    public const double Across = 49, Down = 40, Reach = 16;
+    public static double StepX(string way) { return way == "row" ? Across : 0; } public static double StepY(string way) { return way == "row" ? 0 : Down; }
+    /// 拖著的那隻（或那隊，Count 隻）現在在 g 的位置，離誰夠近就吸過去；太遠回 null。只拖一隻的時候，可以插進隊伍中間
+    public static Spot Snap(Group g, IList<Group> near) {
+        double best = double.MaxValue; Spot o = null;
+        for (int n = 0; n < near.Count; n++) foreach (string way in new[] { "row", "column" }) {
+            var t = near[n]; if ((t.Way ?? way) != way || (g.Way ?? way) != way) continue; double sx = StepX(way), sy = StepY(way); int k = n;
+            Action<int, double, double, bool> see = (at, x, y, inside) => { double a = g.X - x - sx * at, b = g.Y - y - sy * at, d = Math.Sqrt(a * a + b * b); if ((inside || d <= Reach) && d < best) { best = d; o = new Spot { Group = k, At = at, Way = way, X = x, Y = y }; } };
+            see(t.Count, t.X, t.Y, false); see(0, t.X - sx * g.Count, t.Y - sy * g.Count, false);
+            if (g.Count == 1 && t.Way != null) {   // 在隊伍裡面滑：離哪個位子最近就是哪個，其他的讓開
+                double along = way == "row" ? g.X - t.X : g.Y - t.Y, off = way == "row" ? g.Y - t.Y : g.X - t.X, one = sx + sy; if (Math.Abs(off) <= Reach && along >= -Reach && along <= one * t.Count) see(Math.Min(t.Count, Math.Max(0, (int)Round(along / one))), t.X, t.Y, true);
+            }
+        }
+        return o;
+    }
 }
+/// 一段連在一起、樣子一樣的字
+class Run_ { public int At, Len; public string Look; public Run_(int at, int len, string look) { At = at; Len = len; Look = look; } }
+/// 可以靠上去的：一隻（Way 是 null），或排好的一隊
+struct Group { public double X, Y; public int Count; public string Way; }
+/// 靠上去之後：靠在第幾個、排在第幾位、整隊從哪裡開始
+class Spot { public int Group, At; public string Way; public double X, Y; public bool Same(Spot o) { return o != null && o.Group == Group && o.At == At && o.Way == Way && o.X == X && o.Y == Y; } }

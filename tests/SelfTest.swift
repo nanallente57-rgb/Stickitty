@@ -24,13 +24,13 @@ import Carbon.HIToolbox
         for t in [NSEvent.EventType.keyDown, .keyUp] { NSApp.sendEvent(NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: c)!) }
     }
     /// 從 a 拖到 b（視窗裡的位置）；一樣就是點一下
-    static func drag(_ w: NSWindow, _ a: NSPoint, by d: CGPoint = .zero) {
+    static func drag(_ w: NSWindow, _ a: NSPoint, by d: CGPoint = .zero, _ f: NSEvent.ModifierFlags = []) {
         let o = w.convertPoint(toScreen: a); var at = o; Sheet.mouse = { at }
-        func e(_ t: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: t, location: a, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
+        func e(_ t: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: t, location: a, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
         if d != .zero { for _ in 0..<2 { NSApp.postEvent(e(.leftMouseDragged), atStart: false) } }; NSApp.postEvent(e(.leftMouseUp), atStart: false)
         let down = e(.leftMouseDown); at = o; Sheet.mouse = { let r = at; at = CGPoint(x: o.x + d.x, y: o.y + d.y); return r }; w.sendEvent(down); Sheet.mouse = { NSEvent.mouseLocation }
     }
-    static func ring(_ p: Page, line: Int) -> NSPoint { p.convert(NSPoint(x: Page.inset.width + 7, y: Page.inset.height + CGFloat(line) * Page.row + 13), to: nil) }
+    static func ring(_ p: Page, line: Int) -> NSPoint { p.convert(NSPoint(x: Page.inset.width + 7, y: Page.inset.height + (CGFloat(line) + 0.5) * p.row), to: nil) }
 
     static func go() { setvbuf(stdout, nil, _IOLBF, 0); let s = ProcessInfo.processInfo.environment["STEP"] ?? ""; Task { await wait(0.6); if s == "look" { Pictures.look(); return done() }; if s == "film" { await Pictures.film(); return done() }; if s == "heavy" { await heavy(); return done() }; if s != "ime" { await quiet() }; if s == "1" { await one() } else if s == "2" { await two() } else if s == "show" { show() } else if s == "ime" { await ime() } } }
 
@@ -95,13 +95,67 @@ import Carbon.HIToolbox
         Prefs.d.set(false, forKey: "panel"); App.shared.face(); a.makeKey(); await wait(0.05)
         // 換貓、換紙、透明度、浮不浮
         a.wear(.siamese); a.paper(.fur); a.paper(lines: true); a.fade(0.6); a.toggleTop(); ok("不浮在上面", a.level == .normal)
+        await looks(); await lines()
         // 好幾張
         let b = Sheet.fresh(), c = Sheet.fresh(); ok("新的一張不會蓋在一起", b.frame.origin != c.frame.origin); ok("新的跟著上次的紙、換一隻貓", b.note.look == .fur && b.note.lines && b.note.cat != c.note.cat); b.view.page.insertText("第二張\n第二行", replacementRange: NSRange(location: NSNotFound, length: 0)); b.fold()
         c.discard(); ok("空白的直接丟", Store.bin.isEmpty && Store.shown.count == 2); let d = Sheet.fresh(); d.view.page.insertText("要丟掉的", replacementRange: NSRange(location: NSNotFound, length: 0)); let dn = d.note; d.discard(); ok("有字的進最近刪除", Store.bin.count == 1 && Toast.window != nil); await wait(0.3); Sheet.rescue(dn); Toast.hide(); ok("救回來", Store.bin.isEmpty && Sheet.of(dn) != nil && Sheet.of(dn)!.view.page.string == "要丟掉的"); Sheet.of(dn)!.discard(); Toast.hide()
         Sheet.hideAll(true); ok("全部隱藏", Sheet.all.allSatisfy { !$0.isVisible }); Sheet.hideAll(false); ok("全部顯示", Sheet.all.allSatisfy { $0.isVisible })
-        await clean(); a.write(); a.view.page.setSelectedRange(NSRange(location: 2, length: 0)); a.view.page.insertText("！", replacementRange: NSRange(location: NSNotFound, length: 0)); a.view.page.cancelOperation(nil); ok("Esc 還鍵盤", !a.isKeyWindow && a.isVisible)
+        Line.tidy(); a.fold(); await clean(); a.write(); a.view.page.setSelectedRange(NSRange(location: 0, length: 2)); a.view.page.wear(.mark(2)); a.type(.round, size: 16); a.view.page.setSelectedRange(NSRange(location: 2, length: 0)); a.view.page.insertText("！", replacementRange: NSRange(location: NSNotFound, length: 0)); a.view.page.cancelOperation(nil); ok("Esc 還鍵盤", !a.isKeyWindow && a.isVisible)
         done()   // 剛打的字還沒到 0.4 秒就結束，也要存到
     }
+    // MARK: 字的樣子
+    static func runs(_ s: Sheet) -> String { s.note.styles.map { "\($0.at) \($0.len) \($0.look)" }.joined(separator: ";") }
+    static func looks() async {
+        let a = Sheet.fresh(), p = a.view.page; await wait(0.15); func type(_ s: String) async { p.insertText(s, replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(0.03) }; func pick(_ i: Int, _ n: Int) { p.setSelectedRange(NSRange(location: i, length: n)) }
+        await type("買貓罐頭"); pick(1, 1); p.wear(.mark(1)); await wait(0.03); same("塗螢光筆", runs(a), "1 1 mark-yellow"); key(a, 11, "b", .command); await wait(0.03); same("⌘B 變粗", runs(a), "1 1 bold mark-yellow"); let bold = p.textStorage!.attribute(.font, at: 1, effectiveRange: nil) as? NSFont; ok("字真的變粗", bold != p.textStorage!.attribute(.font, at: 2, effectiveRange: nil) as? NSFont)
+        key(a, 6, "z", .command); await wait(0.03); same("復原粗體", runs(a), "1 1 mark-yellow"); key(a, 6, "z", .command); await wait(0.03); same("再復原螢光筆，字還在", p.string + runs(a), "買貓罐頭"); key(a, 6, "Z", [.command, .shift]); key(a, 6, "Z", [.command, .shift]); await wait(0.03); same("重做回來", runs(a), "1 1 bold mark-yellow")
+        pick(0, 4); key(a, 11, "b", .command); await wait(0.03); same("有粗有不粗，先全部變粗", runs(a), "0 1 bold;1 1 bold mark-yellow;2 2 bold"); key(a, 11, "b", .command); await wait(0.03); same("再按一次全部不粗", runs(a), "1 1 mark-yellow")
+        pick(1, 1); p.wear(.mark(1)); await wait(0.03); same("同一枝再塗一次就擦掉", runs(a), ""); p.wear(.mark(3)); p.wear(.under(2)); await wait(0.03); same("換顏色、加底線", runs(a), "1 1 mark-green line-orange"); key(a, 32, "u", .command); await wait(0.03); same("⌘U 拿掉底線", runs(a), "1 1 mark-green")
+        pick(2, 0); await type("咪"); same("接著打是同一種樣子", p.string + runs(a), "買貓咪罐頭1 2 mark-green"); pick(5, 0); await type("！"); same("別的地方不受影響", runs(a), "1 2 mark-green")
+        key(a, 37, "L", [.command, .shift]); await wait(0.03); same("變待辦，樣子跟著字走", p.string + runs(a), "☐買貓咪罐頭！2 2 mark-green"); key(a, 6, "z", .command); await wait(0.03); same("復原待辦，樣子也對", p.string + runs(a), "買貓咪罐頭！1 2 mark-green")
+        pick(0, 3); key(a, 51, "\u{7f}"); await wait(0.03); same("刪掉一段", p.string + runs(a), "罐頭！"); key(a, 6, "z", .command); await wait(0.03); same("復原刪除，樣子也回來", p.string + runs(a), "買貓咪罐頭！1 2 mark-green")
+        pick(6, 0); key(a, 34, "i", .command); await type("斜"); same("沒選字：從下一個字開始", runs(a), "1 2 mark-green;6 1 italic"); key(a, 36, "\r"); await type("下一行"); same("換行就回到平常", runs(a), "1 2 mark-green;6 1 italic")
+        p.wear(.mark(4)); p.setMarkedText("ㄇㄠ", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0)); p.insertText("貓", replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(0.03); same("輸入法打的字也有", runs(a), "1 2 mark-green;6 1 italic;11 1 mark-blue"); ok("存檔照樣讀得回來", { let e = JSONEncoder(), d = JSONDecoder(); return (try? d.decode(Note.self, from: e.encode(a.note)))?.styles == a.note.styles }())
+        // 選字後跳出來的筆
+        func press(_ q: NSPoint, _ n: Int) { func e(_ t: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: t, location: q, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: a.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)! }; NSApp.postEvent(e(.leftMouseUp), atStart: false); p.mouseDown(with: e(.leftMouseDown)) }
+        let at = p.convert(NSPoint(x: Page.inset.width + 20, y: Page.inset.height + p.row / 2), to: nil); press(at, 3); await wait(0.05); ok("用滑鼠選好字，筆就出來", Pens.w != nil && p.selectedRange().length > 3, "\(p.selectedRange())")
+        if let w = Pens.w { let n = w.contentView!.subviews.compactMap { $0 as? Pens.Nib }; ok("筆在便簽外面也不佔鍵盤", n.count == 10 && a.isKeyWindow && !w.isKeyWindow); n[7].performClick(nil); await wait(0.05); ok("點一枝就畫上", p.worn & 224 != 0 && n[7].state == .on && n[6].state == .off, "\(p.worn)"); ok("畫完還選著，筆還在", Pens.w != nil && p.selectedRange().length > 3); press(at, 1); await wait(0.05); ok("點別的地方就收掉", Pens.w == nil) }
+        let m = p.menu(for: NSEvent.mouseEvent(with: .rightMouseDown, location: at, modifierFlags: [], timestamp: 0, windowNumber: a.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); ok("右鍵選單沒有換字體那幾項", m?.items.isEmpty == false && !m!.items.contains { $0.submenu?.items.contains { $0.action == #selector(NSFontManager.orderFrontFontPanel(_:)) } == true })
+        // 大小、字體
+        key(a, 24, "=", .command); await wait(0.03); ok("⌘+ 放大", a.note.size == 16 && p.row == 29 && (p.textStorage!.attribute(.font, at: 8, effectiveRange: nil) as? NSFont)?.pointSize == 16, "\(a.note.size)"); key(a, 27, "-", .command); key(a, 27, "-", .command); await wait(0.03); ok("⌘- 縮小", a.note.size == 12); key(a, 29, "0", .command); await wait(0.03); ok("⌘0 回到原本", a.note.size == 14 && p.row == 26)
+        for f in Face.allCases { a.type(f) }; ok("換字體", a.note.font == "doll" && (p.textStorage!.attribute(.font, at: 8, effectiveRange: nil) as? NSFont)?.fontName.hasPrefix("DFWaWa") == true, "\(p.textStorage!.attribute(.font, at: 8, effectiveRange: nil) ?? "")"); ok("換字體不動樣子", runs(a).hasPrefix("0 1 line-"), runs(a)); a.discard(); Store.erase(a.note); Toast.hide()
+    }
+
+    // MARK: 貓頭排隊
+    static func lines() async {
+        let v = Sheet.room(.zero), o = CGPoint(x: (v.minX + 200).rounded(), y: (v.minY + 120).rounded()), had = Sheet.all.map { ($0, $0.spot) }
+        var c: [Sheet] = []; for i in 0..<4 { let n = Note(); n.cat = Cat.allCases[i]; n.text = "隊 \(i)"; n.folded = true; n.x = o.x + CGFloat(i) * 150; n.y = o.y; n.made = Date().addingTimeInterval(Double(i)); Store.add(n); c.append(Sheet.show(n)) }; await wait(0.1)
+        let grab = NSPoint(x: 22, y: 18), dx = Rules.across, dy = Rules.down; func say(_ l: Line?) -> String { (l?.cats.map { String($0.note.text.last!) }.joined() ?? "-") + (l.map { $0.way == .row ? "橫" : "直" } ?? "") }
+        func at(_ s: Sheet, _ x: Double, _ y: Double) -> Bool { abs(s.spot.x - x) < 0.6 && abs(s.spot.y - y) < 0.6 }; func go(_ s: Sheet, to p: CGPoint, _ f: NSEvent.ModifierFlags = []) async { let a = s.spot; drag(s, grab, by: CGPoint(x: p.x - a.x, y: a.y - p.y), f); await wait(0.25) }
+        await go(c[1], to: CGPoint(x: o.x + dx + 9, y: o.y - 7)); ok("拖到旁邊就吸過去", say(c[0].line) == "01橫" && at(c[1], o.x + dx, o.y), say(c[0].line) + " \(c[1].spot)")
+        await go(c[2], to: CGPoint(x: o.x + dx * 2 - 8, y: o.y + 8)); ok("第三隻接在後面", say(c[0].line) == "012橫" && at(c[2], o.x + dx * 2, o.y), say(c[0].line))
+        await go(c[1], to: CGPoint(x: o.x + dx + 60, y: o.y + 90)); ok("拖一隻，整隊一起走", say(c[0].line) == "012橫" && at(c[0], o.x + 60, o.y + 90) && at(c[2], o.x + 60 + dx * 2, o.y + 90), "\(c[0].spot)"); ok("位置有存", c[2].note.x == o.x + 60 + dx * 2 && c[2].note.line?.seat == 2)
+        await go(c[0], to: CGPoint(x: o.x + 66, y: o.y + 94), .shift); ok("按 Shift 拖一點點，還是回到位子上", say(c[0].line) == "012橫" && at(c[0], o.x + 60, o.y + 90), say(c[0].line))
+        await go(c[0], to: CGPoint(x: o.x + 400, y: o.y + 250), .shift); ok("按 Shift 拖走一隻，後面的補上", c[0].line == nil && c[0].note.line == nil && say(c[1].line) == "12橫" && at(c[1], o.x + 60, o.y + 90) && at(c[2], o.x + 60 + dx, o.y + 90), say(c[1].line) + " \(c[1].spot)")
+        await go(c[0], to: CGPoint(x: o.x + 60 + dx + 5, y: o.y + 84)); ok("插進中間，後面的讓開", say(c[1].line) == "102橫" && at(c[2], o.x + 60 + dx * 2, o.y + 90) && at(c[0], o.x + 60 + dx, o.y + 90), say(c[1].line))
+        await go(c[3], to: CGPoint(x: o.x + 60 + dx, y: o.y + 90 + dy)); ok("排好一排就不往下接", c[3].line == nil); await go(c[3], to: CGPoint(x: o.x + 60 - dx - 4, y: o.y + 95)); ok("從前面接就是第一隻", say(c[1].line) == "3102橫" && at(c[3], o.x + 60 - dx, o.y + 90) && at(c[1], o.x + 60, o.y + 90), say(c[1].line))
+        // 隊伍裡的打開、收起
+        let l = c[0].line!, home = c[1].spot; drag(c[1], grab); await wait(0.1); ok("打開放在隊伍旁邊，不蓋到別隻", !c[1].note.folded && [c[0], c[2], c[3]].allSatisfy { !$0.frame.intersects(c[1].frame) }, "\(c[1].frame)"); ok("位子留著", say(l) == "3102橫" && at(c[0], home.x + dx, home.y))
+        drag(c[1], NSPoint(x: 120, y: c[1].frame.height - 24), by: CGPoint(x: 90, y: -60)); c[1].fold(); await wait(0.3); ok("搬走再收起來，也回到自己的位子", c[1].note.folded && at(c[1], home.x, home.y) && c[1].note.x == home.x, "\(c[1].spot)")
+        c[0].turnLine(); await wait(0.25); ok("改成直的", say(l) == "3102直" && at(c[2], l.x, l.y + dy * 3), say(l)); ok("選單有改方向和離開", { let t = Options.menu(c[0]).items.map(\.title); return t.contains(T("toRow")) && t.contains(T("leaveLine")) }())
+        c[1].discard(); Toast.hide(); await wait(0.25); ok("刪掉一隻，後面的補上", say(l) == "302直" && at(c[2], l.x, l.y + dy * 2), say(l)); Sheet.rescue(c[1].note); c[1] = Sheet.of(c[1].note)!; ok("救回來的不在隊伍裡", c[1].line == nil && c[1].note.line == nil); c[1].note.folded ? () : c[1].fold()
+        c[0].leaveLine(); await wait(0.25); ok("從選單離開", say(l) == "32直" && c[0].line == nil); await go(c[3], to: CGPoint(x: o.x + 500, y: o.y + 200), .shift); ok("只剩一隻就不算一隊", Line.all.isEmpty && c[2].line == nil && c[2].note.line == nil, "\(Line.all.count)")
+        // 關掉吸附
+        Prefs.d.set(false, forKey: "lineUp"); c[0].put(o); c[0].keep(); await go(c[1], to: CGPoint(x: o.x + dx + 3, y: o.y)); ok("設定關掉就不吸", c[1].line == nil && at(c[1], o.x + dx + 3, o.y)); Prefs.d.removeObject(forKey: "lineUp")
+        // 一鍵收好、放回去
+        c[0].fold(); c[2].fold(); await wait(0.2); let was = Sheet.all.map(\.frame), folds = Sheet.all.map(\.note.folded); Hotkeys.shared.fire(.line); await wait(0.35); let all = Line.all.first
+        ok("一鍵全部收好排成一隊", Line.all.count == 1 && all!.cats.count == Sheet.all.count && Sheet.all.allSatisfy { $0.note.folded && $0.spot == $0.line!.point($0) }, "\(Line.all.count) \(Sheet.all.map(\.spot))"); ok("都在螢幕裡", Sheet.all.allSatisfy { v.contains(CGRect(origin: $0.spot, size: Shape.headSize)) }); ok("選單變成放回原位", Line.canPutBack)
+        Hotkeys.shared.fire(.line); await wait(0.35); ok("再按一次放回去", Sheet.all.map(\.frame) == was && Sheet.all.map(\.note.folded) == folds && Line.all.isEmpty, "\(Sheet.all.map(\.frame)) 要 \(was)")
+        Line.tidy(); await wait(0.3); c[3].fold(); await wait(0.1); ok("收好後打開一張，再按是收回去", !Line.canPutBack); Line.tidy(); await wait(0.3); ok("又都收好了", c[3].note.folded && Line.canPutBack); Line.tidy(); await wait(0.3); ok("還是放得回最早的樣子", Sheet.all.map(\.frame) == was)
+        for i in 0..<45 { let n = Note(); n.text = "多 \(i)"; Store.add(n); c.append(Sheet.show(n, front: false)) }; Line.tidy(); await wait(0.4); ok("太多隻就分成幾隊，都在螢幕裡", Line.all.count > 1 && Set(Sheet.all.map { "\($0.spot)" }).count == Sheet.all.count && Sheet.all.allSatisfy { v.contains(CGRect(origin: $0.spot, size: Shape.headSize)) }, "\(Line.all.count)")
+        for s in c { s.discard(); Store.erase(s.note) }; Toast.hide(); for q in Line.all { q.cats.forEach { q.drop($0) } }; await wait(0.3); for (s, p) in had { s.put(p); s.keep() }; ok("都拿掉就沒有隊伍", Line.all.isEmpty); Prefs.d.removeObject(forKey: "lineAt"); Prefs.d.removeObject(forKey: "lineWay")
+    }
+
     // MARK: 刪掉的真的刪掉
     static func file(_ s: String) -> URL { Store.folder.appending(path: s) }
     static func there(_ s: String) -> Bool { FileManager.default.fileExists(atPath: file(s).path) }
@@ -159,6 +213,7 @@ import Carbon.HIToolbox
         cleaned()
         ok("兩張都回來", Sheet.all.count == 2, "\(Sheet.all.count)"); guard Sheet.all.count == 2 else { return done() }; let a = Sheet.all[0], b = Sheet.all[1]
         same("內容", a.view.page.string, "這週！\n☑回信給阿姨\n☐買咖啡豆\n普通的字\n☐貼一\n☑貼二"); ok("貓、紙、虛線、透明度、層級", a.note.cat == .siamese && a.note.look == .fur && a.note.lines && a.alphaValue == 0.6 && a.level == .normal, "\(a.note.cat) \(a.alphaValue)"); ok("收起來的還是收著", b.note.folded && b.frame.size == Shape.headSize); same("收起來的內容", b.note.text, "第二張\n第二行"); ok("最近刪除還在", Store.bin.count == 1)
+        ok("螢光筆、字體、大小", runs(a) == "0 3 mark-pink" && a.view.page.face == .round && a.view.page.size == 16, runs(a)); ok("隊伍還在，打開的那張位子也留著", Line.all.count == 1 && a.line === b.line && a.line != nil && b.spot == b.line!.point(b), "\(Line.all.count) \(b.spot)")
         print("位置 \(a.frame) \(b.frame)"); b.fold(); ok("打開還是原來的大小", b.frame.width == 250 && b.frame.height == 218); b.fold(); done()
     }
     static func show() {

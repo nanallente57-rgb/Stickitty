@@ -58,8 +58,9 @@ class Pick : ButtonBase { public Pick(FrameworkElement c, string name, Action a)
 static class Options {
     public static Flyout Menu(Sheet s) {
         var f = new Flyout(250, 10, true); var top = new StackPanel(); f.Add(top); Action fill = null;
-        fill = () => { top.Children.Clear(); top.Children.Add(Cats(s.Note.CatId, c => { s.Wear(c); fill(); })); if (!s.Note.Folded) top.Children.Add(Papers(s, fill)); top.Children.Add(Fade(s)); }; fill(); f.Line();
+        fill = () => { top.Children.Clear(); top.Children.Add(Cats(s.Note.CatId, c => { s.Wear(c); fill(); })); if (!s.Note.Folded) { top.Children.Add(Papers(s, fill)); if (Faces.Here.Count > 1) top.Children.Add(FaceRow(s.Note.Font, s.Note.Cat.Collar, x => { s.Type_(x); fill(); })); top.Children.Add(SizeRow(T("size"), s.Note.Size, s.Note.Cat.Tint, z => { s.Type_(z); fill(); })); } top.Children.Add(Fade(s)); }; fill(); f.Line();
         f.Item(T("onTop"), "", s.ToggleTop, true, s.Note.Top).Item(s.Note.Folded ? T("open") : T("fold"), "Ctrl+W", s.Fold, true, false); if (!s.Note.Empty) f.Item(T("copyAll.win"), "", () => { try { Clipboard.SetDataObject(Rules.ForCopy(s.Note.Text).Replace("\n", "\r\n"), true); } catch { } }, true, false);
+        if (s.Team != null) { f.Line(); if (s.Note.Folded) f.Item(s.Team.Way == "row" ? T("toColumn") : T("toRow"), "", () => { if (s.Team != null) s.Team.Turn(); }, true, false); f.Item(T("leaveLine"), "", s.LeaveLine, true, false); }
         return f.Line().Item(T("another"), "Ctrl+N", () => Sheet.Fresh(), true, false).Item(T("delete"), "", s.Discard, true, false);
     }
     public static UIElement Cats(string on, Action<Cat> pick) {
@@ -74,6 +75,22 @@ static class Options {
         };
         add(T("card"), "card", false, !n.Fur, () => s.Paper("card", n.Lines)); add(T("fur"), "fur", false, n.Fur, () => s.Paper("fur", n.Lines)); g.Children.Add(new Border { Width = 1, Background = Look.Rule, Margin = new Thickness(6, 8, 6, 24) });
         add(T("plain"), n.Look, false, !n.Lines, () => s.Paper(n.Look, false)); add(T("lined"), n.Look, true, n.Lines, () => s.Paper(n.Look, true)); return g;
+    }
+    /// 選字體：每一格就用那種字體寫
+    public static UIElement FaceRow(string on, Brush tint, Action<string> pick, bool left = false) {
+        var g = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Center, Margin = new Thickness(0, 1, 0, 3) }; var l = Faces.Here; if (!l.Contains(on)) on = "";
+        foreach (string x in l) {
+            string id = x; bool me = id == on; var v = new StackPanel { Margin = new Thickness(1, 2, 1, 2), Width = 44 };
+            v.Children.Add(new Border { CornerRadius = new CornerRadius(8.5), BorderThickness = new Thickness(2), BorderBrush = me ? tint : Brushes.Transparent, Padding = new Thickness(1.5), HorizontalAlignment = HorizontalAlignment.Center, Child = new Border { Width = 36, Height = 25, CornerRadius = new CornerRadius(6), Background = Brushes.White, BorderBrush = Shape.Grey(0, .14), BorderThickness = new Thickness(1), Child = new TextBlock { Text = T("font.sample"), FontFamily = Faces.Of(id), FontSize = 15, Foreground = Shape.Grey(.16, 1), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } } });
+            v.Children.Add(new TextBlock { Text = Faces.Name(id), FontSize = 11.5, Foreground = me ? Look.Ink : Look.Soft, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 1, 0, 0) }); g.Children.Add(new Pick(v, Faces.Name(id), () => pick(id)));
+        }
+        return g;
+    }
+    /// 選大小：一排由小到大的字
+    public static UIElement SizeRow(string label, double on, Brush tint, Action<double> pick) {
+        var d = new DockPanel { Margin = new Thickness(10, 1, 6, 1), LastChildFill = false, Height = 26 }; if (label != "") d.Children.Add(new TextBlock { Text = label, Foreground = Look.Ink, VerticalAlignment = VerticalAlignment.Center }); var g = new StackPanel { Orientation = Orientation.Horizontal }; DockPanel.SetDock(g, label != "" ? Dock.Right : Dock.Left); d.Children.Add(g); on = Rules.Size(on, 0);
+        for (int i = 0; i < Rules.Sizes.Length; i++) { double z = Rules.Sizes[i]; bool me = z == on; g.Children.Add(new Pick(new Border { Width = 21, Height = 26, Background = Brushes.Transparent, Child = new TextBlock { Text = "A", FontSize = 9.5 + i * 1.7, FontWeight = me ? FontWeights.Bold : FontWeights.Normal, Foreground = me ? tint : Look.Soft, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3 - i * .35) } }, z + "", () => pick(z))); }
+        return d;
     }
     class Thumb : FrameworkElement {
         readonly Cat c; readonly bool fur, lines; public Thumb(Cat x, bool f, bool l) { c = x; fur = f; lines = l; Width = 42; Height = 31; }
@@ -106,7 +123,9 @@ static class Bubble {
     static Flyout w;
     public static void Show_(string s, Sheet p) {
         Hide_(); w = new Flyout(0, 9) { ShowActivated = false, IsHitTestVisible = false, Focusable = false }; w.Add(new TextBlock { Text = s, FontSize = 12, Foreground = Look.Ink, Margin = new Thickness(6, 1, 6, 2) }); w.Left = p.Left + Sheet.Pad + Shape.HeadW + 6 - 14; w.Top = p.Top + Sheet.Pad + 5 - 14; w.Show(); w.UpdateLayout();
-        var v = Native.Area(new Point(p.Left + Sheet.Pad, p.Top + Sheet.Pad)); if (w.Left + w.ActualWidth - 14 > v.Right) w.Left = p.Left + Sheet.Pad - 6 - (w.ActualWidth - 14);
+        var v = Native.Area(new Point(p.Left + Sheet.Pad, p.Top + Sheet.Pad));
+        if (p.Team != null && p.Team.Way == "row") { double wide = w.ActualWidth - 28, low = p.Top + Sheet.Pad + Shape.HeadH + 5; w.Left = Math.Min(Math.Max(p.Left + Sheet.Pad + (Shape.HeadW - wide) / 2, v.Left + 4), v.Right - wide - 4) - 14; w.Top = (low + w.ActualHeight - 28 < v.Bottom ? low : p.Top + Sheet.Pad - 3 - (w.ActualHeight - 28)) - 14; return; }   // 排成一排的，字放下面才不會蓋到旁邊的貓
+        if (w.Left + w.ActualWidth - 14 > v.Right) w.Left = p.Left + Sheet.Pad - 6 - (w.ActualWidth - 14);
     }
     public static void Hide_() { if (w != null) { w.Away(); w = null; } }
 }

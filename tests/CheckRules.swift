@@ -16,6 +16,11 @@ import Foundation
         case "back": got = edit(sel.length > 0 ? sel : NSRange(location: a - 1, length: 1), ""); case "del": got = edit(sel.length > 0 ? sel : NSRange(location: a, length: 1), "")
         case "list": got = put(Rules.list(s, sel)); case "tick": got = Rules.tick(s, a).map(put) ?? raw
         case "sum": let x = Rules.sum(raw); got = "\(x.title)/\(x.left)/\(x.done)"
+        case "looks": got = Rules.runs(Rules.looks(raw.split(separator: ";").map { let w = $0.split(separator: " ", maxSplits: 2).map(String.init); return Rules.Run(at: Int(w[0])!, len: Int(w[1])!, look: w[2]) }, Int(c["arg"]!)!)).map { "\($0.at) \($0.len) \($0.look)" }.joined(separator: ";")
+        case "size": let v = raw.split(separator: " ").map { Double($0)! }, z = Rules.size(v[0], Int(v[1])); got = [z, Rules.row(z), Rules.base(z), Rules.title(z)].map { "\(Int($0))" }.joined(separator: " ")
+        case "snap":
+            func group(_ x: String) -> Rules.Group { let w = x.split(separator: " ").map(String.init); return .init(x: Double(w[0])!, y: Double(w[1])!, count: Int(w[2])!, way: w.count > 3 ? Rules.Way(rawValue: w[3]) : nil) }
+            got = Rules.snap(group(raw), c["arg"]!.split(separator: ";").map { group(String($0)) }).map { "\($0.group) \($0.at) \($0.way.rawValue) \(Int($0.x)) \(Int($0.y))" } ?? "-"
         case "title": got = "\(Rules.titleLength(raw as NSString))"; case "copy": got = Rules.forCopy(raw); default: got = "?" }
         if got != c["want"]! { bad += 1; print("✗ \(c["name"]!)\n  要 \(c["want"]!.debugDescription)\n  得 \(got.debugDescription)") }
     }

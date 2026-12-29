@@ -9,6 +9,7 @@ import AppKit
     static var mouse: () -> NSPoint = { NSEvent.mouseLocation }
     let note: Note
     private(set) var view: SheetView!
+    weak var line: Line?   // 排在哪一隊
     private var perch: (head: CGRect, open: CGRect)?   // 從貓頭打開時記住貓頭在哪；沒搬動就收回原位
 
     static func of(_ n: Note) -> Sheet? { all.first { $0.note === n } }
@@ -18,7 +19,7 @@ import AppKit
     }
     /// 新的一張，貼在滑鼠附近，馬上可以打字
     @discardableResult static func fresh() -> Sheet {
-        let n = Note(); n.cat = Prefs.nextCat(); n.look = Note.Look(rawValue: Prefs.d.string(forKey: "look") ?? "") ?? .card; n.lines = Prefs.d.bool(forKey: "lines")
+        let n = Note(); n.cat = Prefs.nextCat(); n.look = Note.Look(rawValue: Prefs.d.string(forKey: "look") ?? "") ?? .card; n.lines = Prefs.d.bool(forKey: "lines"); n.font = Prefs.d.string(forKey: "font") ?? ""; n.size = Prefs.d.double(forKey: "size")
         let m = mouse(), v = (NSScreen.screens.first { NSMouseInRect(m, $0.frame, false) } ?? NSScreen.screens[0]).visibleFrame
         var o = NSPoint(x: m.x - 60, y: m.y + 20 - n.h)
         func settle() { o.x = min(max(o.x, v.minX + 12), v.maxX - n.w - 12); o.y = min(max(o.y, v.minY + 12), v.maxY - n.h - 12) }
@@ -27,10 +28,18 @@ import AppKit
     }
     static func hideAll(_ h: Bool) { hidden = h; for s in all { if h { s.orderOut(nil) } else { s.orderFrontRegardless(); s.view.hello() } }; if h { Bubble.hide() } }
     /// 螢幕換了，跑到外面的拉回來
-    static func gather() { for s in all { let f = inside(s.frame); if f != s.frame { s.setFrame(f, display: true); s.keep() } } }
+    static func gather() { for l in Line.all { l.inside(); l.settle(glide: false); l.save() }; for s in all where s.line == nil || !s.note.folded { let f = inside(s.frame); if f != s.frame { s.setFrame(f, display: true); s.keep() } } }
 
     /// 主螢幕的上緣；存檔用左上角起算
     private static var zero: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
+    /// 從左上角算、往下變大的座標：這一點所在的螢幕能用的範圍；沒有螢幕就用最近的
+    static func room(_ p: CGPoint) -> CGRect {
+        let l = NSScreen.screens.map { s in let v = s.visibleFrame; return CGRect(x: v.minX, y: zero - v.maxY, width: v.width, height: v.height) }; func far(_ r: CGRect) -> CGFloat { hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY)) }
+        return l.min { far($0) < far($1) } ?? CGRect(x: 0, y: 0, width: 1000, height: 700)
+    }
+    static func onScreen(_ p: CGPoint) -> Bool { room(p).insetBy(dx: -8, dy: -8).contains(p) }
+    var spot: CGPoint { CGPoint(x: frame.minX, y: Self.zero - frame.maxY) }
+    func put(_ p: CGPoint) { setFrameOrigin(NSPoint(x: p.x, y: Self.zero - p.y - frame.height)) }
     private static func inside(_ f: CGRect) -> CGRect {
         let grip = CGRect(x: f.minX, y: f.maxY - 34, width: 56, height: 34)
         if NSScreen.screens.contains(where: { let i = $0.visibleFrame.intersection(grip); return i.width > 24 && i.height > 16 }) { return f }
@@ -47,19 +56,23 @@ import AppKit
     }
     private func float() { level = note.top ? .floating : .normal; collectionBehavior = note.top ? [.canJoinAllSpaces, .fullScreenAuxiliary] : [.canJoinAllSpaces] }
     override var canBecomeKey: Bool { !note.folded }
-    override func sendEvent(_ e: NSEvent) { if e.type == .leftMouseDown { orderFrontRegardless() }; super.sendEvent(e) }
+    override func sendEvent(_ e: NSEvent) { if e.type == .leftMouseDown { orderFrontRegardless(); if note.folded { line?.raise(self) } }; super.sendEvent(e) }
 
     /// 開始打字
     func write() { guard !note.folded else { return }; makeKeyAndOrderFront(nil); makeFirstResponder(view.page) }
+    override func resignKey() { super.resignKey(); Pens.hide() }
     /// 寫完了：鍵盤還給原本在用的 App
     func leave() { guard isKeyWindow else { return }; makeFirstResponder(nil); orderOut(nil); if !Self.hidden { orderFrontRegardless() } }
     /// 記住現在的位置和大小
-    func keep() { note.x = frame.minX; note.y = Self.zero - frame.maxY; if !note.folded { note.w = frame.width; note.h = frame.height }; Store.save(note) }
+    func keep() { let p = note.folded ? line?.point(self) ?? spot : spot; note.x = p.x; note.y = p.y; if !note.folded { note.w = frame.width; note.h = frame.height }; Store.save(note) }
 
     // MARK: 選單裡的動作
 
     @objc func fold() {
-        let old = frame, folding = !note.folded; if folding { leave() }; note.folded = folding
+        let old = frame, folding = !note.folded; Glide.stop(self); if folding { leave() }
+        if let line {   // 在隊伍裡：打開放在隊伍旁邊，收起來回自己的位子
+            if folding { turn(true, CGRect(origin: spot, size: Shape.headSize)); Glide.to(self, line.point(self)) } else { turn(false, line.beside(self)) }; return
+        }
         var f: CGRect
         if folding {
             f = CGRect(x: old.minX, y: old.maxY - Shape.headSize.height, width: Shape.headSize.width, height: Shape.headSize.height)
@@ -69,21 +82,33 @@ import AppKit
             f = CGRect(x: old.minX, y: old.maxY - note.h, width: note.w, height: note.h); let v = (screen ?? NSScreen.screens[0]).visibleFrame
             f.origin.x = max(v.minX, min(f.minX, v.maxX - f.width - 8)); f.origin.y = min(v.maxY - f.height, max(f.minY, v.minY + 8)) }; perch = (old, f)
         }
-        Bubble.hide(); view.redo { self.setFrame(f, display: true) }; keep(); view.hello(); if !folding { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in if let s = self, !s.note.folded { s.view.peek() } } }
+        turn(folding, CGRect(x: f.minX, y: Self.zero - f.maxY, width: f.width, height: f.height))
+    }
+    /// 換成貓頭或打開；f 從左上角算
+    func turn(_ folding: Bool, _ f: CGRect) {
+        note.folded = folding; Bubble.hide(); view.redo { self.setFrame(CGRect(x: f.minX, y: Self.zero - f.maxY, width: f.width, height: f.height), display: true) }; keep(); view.hello(); if !folding { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in if let s = self, !s.note.folded { s.view.peek() } } }
     }
     func wear(_ c: Cat) { note.cat = c; Store.save(note); view.dress(); view.hello() }
     func paper(_ l: Note.Look? = nil, lines: Bool? = nil) {
         if let l { note.look = l; Prefs.d.set(l.rawValue, forKey: "look") }; if let lines { note.lines = lines; Prefs.d.set(lines, forKey: "lines") }; Store.save(note); view.dress()
     }
+    func type(_ f: Face? = nil, size: Double? = nil) { if let f { note.font = f.rawValue; f.fetch { for s in Sheet.all where s.note.face == f { s.view.dress() } } }; if let size { note.size = size }; Store.later(note); view.dress() }
+    @objc func bigger() { type(size: Rules.size(note.size, 1)) }
+    @objc func smaller() { type(size: Rules.size(note.size, -1)) }
+    @objc func evenly() { type(size: Prefs.d.double(forKey: "size")) }
+    @objc func leaveLine() { line?.drop(self); keep() }
+    @objc func turnLine() { line?.turn() }
     func fade(_ a: Double) { note.alpha = min(1, max(0.3, a)); alphaValue = note.alpha; Store.later(note) }
     @objc func toggleTop() { note.top.toggle(); float(); orderFrontRegardless(); Store.save(note) }
     @objc func copyAll() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Rules.forCopy(note.text), forType: .string) }
     @objc func another() { Sheet.fresh() }
     /// 丟掉；有內容的先放進「最近刪除的」
     @objc func discard() {
-        Bubble.hide(); orderOut(nil); Self.all.removeAll { $0 === self }
+        Bubble.hide(); Glide.stop(self); orderOut(nil); let l = line; l?.drop(self); Self.all.removeAll { $0 === self }
         if note.empty { Store.erase(note) } else { note.gone = Date(); Store.save(note); Toast.show(note, at: frame) }
     }
+    /// 從清單裡點一張：打開、拿到最前面
+    static func find(_ n: Note) { if hidden { hideAll(false) }; let s = show(n); if n.folded { s.fold() }; s.write() }
     static func rescue(_ n: Note) { n.gone = nil; if Store.has(n) { Store.save(n) } else { Store.add(n) }; if hidden { hideAll(false) }; let s = show(n); s.keep() }
 }
 
@@ -95,7 +120,7 @@ import AppKit
     private var note: Note { sheet.note }
 
     init(_ s: Sheet) {
-        sheet = s; page = Page(s.note.text); super.init(frame: CGRect(origin: .zero, size: s.frame.size)); wantsLayer = true; autoresizesSubviews = false
+        sheet = s; page = Page(s.note.text, Rules.looks(s.note.styles, s.note.text.utf16.count)); super.init(frame: CGRect(origin: .zero, size: s.frame.size)); wantsLayer = true; autoresizesSubviews = false
         box.cornerCurve = .continuous; box.cornerRadius = Shape.round - Shape.edge; box.backgroundColor = .white; box.borderWidth = 0.5; box.borderColor = CGColor(gray: 0, alpha: 0.09); paper.zPosition = -2; box.zPosition = -1
         layer!.addSublayer(paper); layer!.addSublayer(box)
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay; scroll.autohidesScrollers = true; scroll.borderType = .noBorder; scroll.wantsLayer = true; scroll.layer!.cornerRadius = box.cornerRadius; scroll.layer!.cornerCurve = .continuous; scroll.layer!.masksToBounds = true
@@ -105,7 +130,7 @@ import AppKit
                  Tool(.fold) { [unowned s] in s.fold() }, Tool(.list) { [unowned self] in sheet.write(); page.toggleList(nil) }]
         for t in tools { t.alphaValue = 0; addSubview(t) }
         grip.lineWidth = 1.3; grip.lineCap = .round; grip.fillColor = nil; grip.opacity = 0; grip.zPosition = 3; layer!.addSublayer(grip)
-        page.changed = { [unowned self] in note.text = page.string; note.changed = Date(); Store.later(note); count() }
+        page.changed = { [unowned self] in note.text = page.string; note.styles = Rules.runs(page.looks); note.changed = Date(); Store.later(note); count() }
         page.ticked = { [unowned self] in if $0 { hello(0) } }; page.leave = { [unowned s] in s.leave() }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)); dress(); speak()
         setAccessibilityElement(true); setAccessibilityRole(.group)
@@ -119,7 +144,7 @@ import AppKit
         CATransaction.begin(); CATransaction.setDisableActions(true); face?.removeFromSuperlayer(); paper.fillColor = c.paper; box.isHidden = fur || note.folded
         let (f, e) = Shape.face(c, Shape.k, alone: note.folded); f.zPosition = 2; layer!.addSublayer(f); face = f; eye = e; grip.strokeColor = (fur && c == .black) ? CGColor(gray: 1, alpha: 0.5) : CGColor(gray: 0, alpha: 0.28)
         CATransaction.commit()
-        for t in tools { t.tint(w) }; label.textColor = w; page.cat = c; page.fur = fur; page.ruled = note.lines; page.dress(); scroll.scrollerKnobStyle = fur && c == .black ? .light : .dark
+        for t in tools { t.tint(w) }; label.textColor = w; page.cat = c; page.fur = fur; page.ruled = note.lines; page.face = note.face; page.size = note.size; page.dress(); scroll.scrollerKnobStyle = fur && c == .black ? .light : .dark
         for v in [scroll, label] as [NSView] + tools { v.isHidden = note.folded }; place()
     }
     /// 收起、打開：先換大小再重畫，中間不閃
@@ -177,10 +202,11 @@ import AppKit
     override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); if !bounds.contains(q) { return nil }; if !sides(q).isEmpty || note.folded { return self }; return super.hitTest(p) }
 
     override func mouseDown(with e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil), s = sides(p), f = sheet.frame, a = Sheet.mouse(); var moved = false; Bubble.hide()
+        let p = convert(e.locationInWindow, from: nil), s = sides(p), f = sheet.frame, a = Sheet.mouse(); var moved = false, carry: Carry?; Bubble.hide(); Pens.hide()
         while let n = sheet.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
             let m = Sheet.mouse(), d = CGPoint(x: m.x - a.x, y: m.y - a.y); if hypot(d.x, d.y) > 3 { moved = true }
-            if moved, s.isEmpty { sheet.setFrameOrigin(NSPoint(x: f.minX + d.x, y: f.minY + d.y)) }
+            if moved, note.folded { if carry == nil { carry = Carry(sheet, alone: !e.modifierFlags.union(n.modifierFlags).isDisjoint(with: .shift)) }; carry!.to(CGPoint(x: d.x, y: -d.y)) }
+            else if moved, s.isEmpty { sheet.setFrameOrigin(NSPoint(x: f.minX + d.x, y: f.minY + d.y)) }
             else if moved {
                 var r = f; if s.contains(.right) { r.size.width = max(Sheet.least.width, f.width + d.x) }
                 if s.contains(.left) { r.size.width = max(Sheet.least.width, f.width - d.x); r.origin.x = f.maxX - r.width }
@@ -189,7 +215,7 @@ import AppKit
             }
             if n.type == .leftMouseUp { break }
         }
-        if moved { sheet.keep(); if note.folded, over { hover(true) } } else if s.isEmpty, onHead(p), e.clickCount == 1 { sheet.fold() }   // 點貓頭：收起來／打開
+        if let carry { carry.done(); look() } else if moved { sheet.keep(); if note.folded, over { hover(true) } } else if s.isEmpty, onHead(p), e.clickCount == 1 { sheet.fold() }   // 點貓頭：收起來／打開
     }
     override func menu(for e: NSEvent) -> NSMenu? { Options.menu(sheet) }
     private func options(at p: NSPoint) { Options.menu(sheet).popUp(positioning: nil, at: p, in: self); if note.folded { over = here; if !over { hover(false) } } else { hover(here) } }
@@ -216,8 +242,8 @@ import AppKit
     private(set) static var w: NSPanel?
     static func show(_ s: String, beside p: NSWindow) {
         hide(); let l = NSTextField(labelWithString: s); l.font = .systemFont(ofSize: 12, weight: .medium); l.textColor = NSColor(white: 0.16, alpha: 1); l.sizeToFit()
-        let z = NSSize(width: l.frame.width + 20, height: 26), v = (p.screen ?? NSScreen.screens[0]).visibleFrame, right = p.frame.maxX + 6 + z.width < v.maxX
-        let n = NSPanel(contentRect: CGRect(x: right ? p.frame.maxX + 6 : p.frame.minX - 6 - z.width, y: p.frame.midY - z.height / 2 - 3, width: z.width, height: z.height), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let z = NSSize(width: l.frame.width + 20, height: 26), v = (p.screen ?? NSScreen.screens[0]).visibleFrame, right = p.frame.maxX + 6 + z.width < v.maxX, row = (p as? Sheet)?.line?.way == .row, low = p.frame.minY - z.height - 5   // 排成一排的，字放下面才不會蓋到旁邊的貓
+        let n = NSPanel(contentRect: row ? CGRect(x: min(max(p.frame.midX - z.width / 2, v.minX + 4), v.maxX - z.width - 4), y: low > v.minY ? low : p.frame.maxY + 3, width: z.width, height: z.height) : CGRect(x: right ? p.frame.maxX + 6 : p.frame.minX - 6 - z.width, y: p.frame.midY - z.height / 2 - 3, width: z.width, height: z.height), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         n.isOpaque = false; n.backgroundColor = .clear; n.hasShadow = true; n.ignoresMouseEvents = true; n.level = p.level; n.collectionBehavior = p.collectionBehavior; n.isReleasedWhenClosed = false; n.animationBehavior = .none; n.hidesOnDeactivate = false
         let b = NSView(); b.wantsLayer = true; b.layer!.backgroundColor = .white; b.layer!.cornerRadius = 9; b.layer!.cornerCurve = .continuous; n.contentView = b; l.setFrameOrigin(NSPoint(x: 10, y: (z.height - l.frame.height) / 2)); b.addSubview(l); n.orderFrontRegardless(); w = n
     }

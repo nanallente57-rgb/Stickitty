@@ -1,5 +1,6 @@
 using System;
 using static Words;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -13,11 +14,13 @@ using System.Windows.Threading;
 class Note {
     public string Id = Guid.NewGuid().ToString(), Text = "", CatId = "white", Look = "card"; public bool Lines, Top = true, Folded;
     public double Alpha = 1, X, Y, W = 250, H = 218; public DateTime Made = DateTime.UtcNow, Changed = DateTime.UtcNow; public DateTime? Gone;
+    public List<Run_> Styles = new List<Run_>(); public string Font = ""; public double Size = Rules.Normal; public Seat Line;   // 粗、斜、螢光筆、底線；整張的字體和大小；排在哪一隊
     public bool Fur { get { return Look == "fur"; } } public Cat Cat { get { return Cat.Of(CatId); } }
     public bool Empty { get { return Text.All(c => char.IsWhiteSpace(c) || Rules.IsMark(c)); } }
     static string When(DateTime d) { return d.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture); }
     public string Json() {
         var d = new Dictionary<string, object> { { "id", Id }, { "text", Text }, { "cat", CatId }, { "look", Look }, { "lines", Lines }, { "alpha", Alpha }, { "top", Top }, { "folded", Folded }, { "x", X }, { "y", Y }, { "w", W }, { "h", H }, { "made", When(Made) }, { "changed", When(Changed) } };
+        d["styles"] = Styles.Select(r => new Dictionary<string, object> { { "at", r.At }, { "len", r.Len }, { "as", r.Look } }).ToArray(); d["font"] = Font; d["size"] = Size; if (Line != null) d["line"] = new Dictionary<string, object> { { "id", Line.Id }, { "seat", Line.N }, { "way", Line.Way }, { "x", Line.X }, { "y", Line.Y } };
         if (Gone != null) d["gone"] = When(Gone.Value); return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(d);
     }
     public static Note From(string s) {
@@ -25,9 +28,16 @@ class Note {
         Func<string, object, object> get = (k, v) => { object o; return d.TryGetValue(k, out o) && o != null ? o : v; }; Func<string, double, double> num = (k, v) => { try { return Convert.ToDouble(get(k, v), CultureInfo.InvariantCulture); } catch { return v; } };
         Func<string, bool, bool> yes = (k, v) => { var o = get(k, v); return o is bool ? (bool)o : v; }; Func<string, DateTime, DateTime> when = (k, v) => { DateTime t; return DateTime.TryParse(get(k, "") as string, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t) ? t : v; };
         n.CatId = Cat.Of(get("cat", "") as string).Id; n.Look = get("look", "card") as string == "fur" ? "fur" : "card"; n.Lines = yes("lines", false); n.Top = yes("top", true); n.Folded = yes("folded", false); n.Alpha = Math.Min(1, Math.Max(.3, num("alpha", 1)));
-        n.X = num("x", 0); n.Y = num("y", 0); n.W = num("w", 250); n.H = num("h", 218); n.Made = when("made", n.Made); n.Changed = when("changed", n.Changed); if (d.ContainsKey("gone") && d["gone"] != null) n.Gone = when("gone", DateTime.UtcNow); return n;
+        n.X = num("x", 0); n.Y = num("y", 0); n.W = num("w", 250); n.H = num("h", 218); n.Made = when("made", n.Made); n.Changed = when("changed", n.Changed); if (d.ContainsKey("gone") && d["gone"] != null) n.Gone = when("gone", DateTime.UtcNow);
+        n.Font = get("font", "") as string ?? ""; n.Size = Math.Min(60, Math.Max(8, num("size", Rules.Normal)));
+        try { n.Styles = ((IEnumerable)get("styles", new object[0])).Cast<Dictionary<string, object>>().Select(x => new Run_(Convert.ToInt32(x["at"]), Convert.ToInt32(x["len"]), (string)x["as"])).ToList(); } catch { }
+        try { var x = get("line", null) as Dictionary<string, object>; if (x != null && ((string)x["way"] == "row" || (string)x["way"] == "column")) n.Line = new Seat { Id = (string)x["id"], N = Convert.ToInt32(x["seat"]), Way = (string)x["way"], X = Convert.ToDouble(x["x"], CultureInfo.InvariantCulture), Y = Convert.ToDouble(x["y"], CultureInfo.InvariantCulture) }; } catch { }
+        return n;
     }
 }
+
+/// 隊伍裡的位子：Id 是哪一隊，X、Y 是這個位子的左上角
+class Seat { public string Id, Way; public int N; public double X, Y; }
 
 static class Store {
     public static readonly string Home = App.Elsewhere ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Stickitty"), Folder = Path.Combine(Home, "Notes");
@@ -77,6 +87,8 @@ static class Prefs {
     public static void Set(string k, string v) { d[k] = v; try { Directory.CreateDirectory(Store.Home); Store.Put(File_, new JavaScriptSerializer().Serialize(d)); } catch { } }
     /// 面板、設定用哪隻貓的顏色：指定的那隻，或最近一張新便簽的
     public static Cat Face { get { string c = Get("cat", ""), l = Get("lastCat", ""); return Cat.Of(c != "" ? c : l != "" ? l : "orange"); } }
+    /// 新便簽的字多大
+    public static double Size { get { double z; return double.TryParse(Get("size", ""), NumberStyles.Float, CultureInfo.InvariantCulture, out z) ? Math.Min(60, Math.Max(8, z)) : Rules.Normal; } set { Set("size", value.ToString(CultureInfo.InvariantCulture)); } }
     public static bool Panel { get { return Get("panel", "") == "1"; } }
     /// 新便簽用哪隻貓：指定的，或輪流
     public static string NextCat() {

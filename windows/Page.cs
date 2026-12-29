@@ -13,21 +13,25 @@ using System.Windows.Threading;
 /// 寫字的地方。一段＝一行，待辦的圓圈記在 Paragraph.Tag（"☐"、"☑"），由 Under 畫在字的後面。
 /// 平常打字和輸入法交給系統；換行、跨行刪除、貼上、打勾都先問 Rules，再把結果擺回來。
 class Page : RichTextBox {
-    public const double Row = 26, Indent = 23, Ring = 15, Left_ = 13, Top_ = 5;
-    public Cat Cat = Cat.All[0]; public bool Fur, Ruled;
-    public Action Changed = () => { }, Leave = () => { }; public Action<bool> Ticked = b => { };
+    public const double Left_ = 13, Top_ = 5;
+    public Cat Cat = Cat.All[0]; public bool Fur, Ruled; public string Face = ""; public double Big = Rules.Normal;
+    /// 一行多高、待辦內縮多少、圓圈多大，都跟著字的大小。Base：字的底離一行的上緣多遠，系統照字型的比例擺
+    public double Row { get { return Rules.Row(Big); } } public double Indent { get { return Big + 9; } } public double Ring { get { return Big + 1; } } public double Base { get { return Row * FontFamily.Baseline / FontFamily.LineSpacing; } }
+    public Action Changed = () => { }, Leave = () => { }; public Action<bool> Ticked = b => { }; public Action<int> Grow = n => { };
     public string Text { get; private set; } public readonly Under Under;
     public bool Composing { get; private set; }
-    class State { public string Text; public int At, Length; }
+    /// 每個字的樣子（粗、斜、螢光筆、底線），和 Text 一樣長；接下來打的字用 pen
+    public int[] Looks { get; private set; } int pen;
+    class State { public string Text; public int[] Looks; public int At, Length; }
     readonly Stack<State> undo = new Stack<State>(), redo = new Stack<State>(); State still; bool own, typing; DateTime last;
     bool Dark { get { return Fur && Cat.Black; } }
     public Brush Ink { get { return Dark ? Shape.Grey(1, .92) : Shape.Grey(.16, 1); } } public Brush Soft { get { return Dark ? Shape.Grey(1, .45) : Shape.Grey(.16, .42); } }
 
-    public Page(string text) {
+    public Page(string text, int[] looks) {
         Under = new Under(this); Background = Brushes.Transparent; BorderThickness = new Thickness(0); Padding = new Thickness(Left_, Top_, Left_, Top_); FocusVisualStyle = null; AllowDrop = false; IsUndoEnabled = false; AcceptsTab = false; IsDocumentEnabled = false;
         VerticalScrollBarVisibility = ScrollBarVisibility.Hidden; HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled; FontFamily = Words.Font; FontSize = 14; SpellCheck.SetIsEnabled(this, false); ContextMenu = null; ToolTip = null;
         Document = new FlowDocument { PagePadding = new Thickness(0), FontFamily = Words.Font, FontSize = 14, TextAlignment = TextAlignment.Left, IsOptimalParagraphEnabled = false, IsHyphenationEnabled = false }; Document.PagePadding = new Thickness(0); Loaded += delegate { Document.PagePadding = new Thickness(0); };
-        System.Windows.Automation.AutomationProperties.SetName(this, T("content")); Text = ""; Write(text, text.Length, 0); still = Now();
+        System.Windows.Automation.AutomationProperties.SetName(this, T("content")); Text = ""; Looks = new int[0]; Write(text, looks, text.Length, 0); still = Now();
         CommandManager.AddPreviewExecutedHandler(this, Command); CommandManager.AddPreviewCanExecuteHandler(this, (s, e) => { if (e.Command == ApplicationCommands.Undo || e.Command == ApplicationCommands.Redo) { e.CanExecute = true; e.Handled = true; } });
         DataObject.AddPastingHandler(this, (s, e) => { e.CancelCommand(); Paste_(); });
         // 組字中先不動版面，選好字才整理
@@ -36,8 +40,8 @@ class Page : RichTextBox {
             Composing = false; if (!(e.TextComposition is FrameworkTextComposition)) { e.Handled = true; if (e.Text != "" && !char.IsControl(e.Text[0])) Typed(e.Text); return; }   // 系統會晚一點才把字放進去，打很快再按 Enter 順序會亂，所以自己放；輸入法選好的字還是系統放
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(Settle));
         };
-        TextChanged += delegate { Settle(); }; SelectionChanged += delegate { if (!own && !Composing) { var n = Now(); if (n.Text == still.Text && (n.At != still.At || n.Length != still.Length)) { still = n; typing = false; } } };
-        LostKeyboardFocus += delegate { Composing = false; Settle(); Under.Later(); }; AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((s, e) => Under.Later())); SizeChanged += delegate { Under.Later(); };
+        TextChanged += delegate { Settle(); }; SelectionChanged += delegate { if (!own && !Composing) { var n = Now(); if (n.Text == still.Text && (n.At != still.At || n.Length != still.Length)) { still = n; typing = false; Pick(); } if (n.Length == 0) Pens.Hide(); else Pens.Refresh(); } };
+        LostKeyboardFocus += delegate { Composing = false; Settle(); Under.Later(); Pens.Hide(); }; AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((s, e) => { if (e.VerticalChange != 0) Pens.Hide(); Under.Later(); })); SizeChanged += delegate { Under.Later(); };
     }
 
     // ── 文字和畫面互換 ──
@@ -60,36 +64,55 @@ class Page : RichTextBox {
         return p.ContentEnd;
     }
     public int At { get { return Index(Selection.Start); } } public int Length_ { get { return Math.Max(0, Index(Selection.End) - At); } }
-    State Now() { int a = At; return new State { Text = Read(), At = a, Length = Math.Max(0, Index(Selection.End) - a) }; }
+    State Now() { int a = At; return new State { Text = Read(), Looks = Looks, At = a, Length = Math.Max(0, Index(Selection.End) - a) }; }
     public void Select(int at, int len) { Selection.Select(Pointer(at), Pointer(at + len)); }
     /// 換成這段文字；前後沒變的行原封不動
-    void Write(string text, int at, int len) {
+    void Write(string text, int[] looks, int at, int len) {
         own = true; BeginChange();
         try {
-            var want = text.Split('\n'); var have = Lines.ToList(); int a = 0, b = 0; Func<Paragraph, string, bool> same = (p, s) => MarkOf(p) + Of(p) == s;
-            while (a < have.Count && a < want.Length && same(have[a], want[a])) a++; while (b < have.Count - a && b < want.Length - a && same(have[have.Count - 1 - b], want[want.Length - 1 - b])) b++;
+            looks = Plain(text, looks); var want = text.Split('\n'); var have = Lines.ToList(); var was = have.Select(p => MarkOf(p) + Of(p)).ToArray(); int[] x = Starts(was), y = Starts(want); int a = 0, b = 0;
+            Func<int, int, bool> same = (i, j) => was[i] == want[j] && Enumerable.Range(0, want[j].Length).All(n => x[i] + n < Looks.Length && Looks[x[i] + n] == looks[y[j] + n]);
+            while (a < have.Count && a < want.Length && same(a, a)) a++; while (b < have.Count - a && b < want.Length - a && same(have.Count - 1 - b, want.Length - 1 - b)) b++;
             Block after = b > 0 ? have[have.Count - b] : null; for (int i = a; i < have.Count - b; i++) Document.Blocks.Remove(have[i]);
-            for (int i = a; i < want.Length - b; i++) { string s = want[i], m = s != "" && Rules.IsMark(s[0]) ? s.Substring(0, 1) : null; var p = new Paragraph { Tag = m }; if (s.Length > (m == null ? 0 : 1)) p.Inlines.Add(new Run(m == null ? s : s.Substring(1))); if (after == null) Document.Blocks.Add(p); else Document.Blocks.InsertBefore(after, p); }
-            Style_(); Select(at, len);
+            for (int i = a; i < want.Length - b; i++) { string s = want[i]; int m = s != "" && Rules.IsMark(s[0]) ? 1 : 0; var p = new Paragraph { Tag = m > 0 ? s.Substring(0, 1) : null }; Fill(p, s.Substring(m), looks, y[i] + m); if (after == null) Document.Blocks.Add(p); else Document.Blocks.InsertBefore(after, p); }
+            Looks = looks; Style_(); Select(at, len);
         } finally { EndChange(); own = false; }
-        Text = Read(); Under.Later();
+        Text = Read(); Pick(); Under.Later();
     }
-    /// 標題大一點；待辦內縮；做完的變淡、畫掉
+    static int[] Starts(string[] l) { var o = new int[l.Length]; for (int i = 1; i < l.Length; i++) o[i] = o[i - 1] + l[i - 1].Length + 1; return o; }
+    /// 換行和圓圈沒有樣子
+    static int[] Plain(string t, int[] l) { var o = new int[t.Length]; for (int i = 0; i < o.Length && i < l.Length; i++) if (t[i] != '\n' && !((i == 0 || t[i - 1] == '\n') && Rules.IsMark(t[i]))) o[i] = l[i]; return o; }
+    /// 一行字照粗、斜切成幾段；螢光筆和底線不用切，由 Under 畫
+    static void Fill(Paragraph p, string s, int[] l, int at) { p.Inlines.Clear(); for (int i = 0; i < s.Length;) { int e = i + 1, k = l[at + i] & 3; while (e < s.Length && (l[at + e] & 3) == k) e++; p.Inlines.Add(new Run(s.Substring(i, e - i)) { Tag = k }); i = e; } }
+    static int Tag_(Run r) { return r.Tag is int ? (int)r.Tag : 0; }
+    static bool Fits(Paragraph p, int[] l, int at) { foreach (var r in p.Inlines.OfType<Run>()) { int k = Tag_(r); foreach (char c in r.Text) if (at >= l.Length || (l[at++] & 3) != k) return false; } return true; }
+    /// 系統放進來的字，粗、斜可能和該有的不一樣：等輸入法放手再換好
+    void Mend() {
+        Func<bool> bad = () => { int i = 0; foreach (var p in Lines) { if (!Fits(p, Looks, i + MarkOf(p).Length)) return true; i += MarkOf(p).Length + Of(p).Length + 1; } return false; };
+        if (bad()) Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => {
+            if (own || Composing || Read() != Text || !bad()) return; int a = At, n = Length_, i = 0; own = true; BeginChange();
+            try { foreach (var p in Lines.ToList()) { string s = Of(p); int m = MarkOf(p).Length; if (!Fits(p, Looks, i + m)) Fill(p, s, Looks, i + m); i += m + s.Length + 1; } Style_(); Select(a, n); } finally { EndChange(); own = false; } Under.Later();
+        }));
+    }
+    /// 標題大一點；待辦內縮；做完的變淡、畫掉；粗、斜各自照每一段
     void Style_() {
         int title = Rules.TitleLength(Read()), n = 0;
         foreach (var p in Lines) {
             string m = MarkOf(p); bool big = n++ == 0 && title > 0, done = m == "☑";
             Put(p, Block.MarginProperty, new Thickness(m == "" ? 0 : Indent, 0, 0, 0)); Put(p, Block.PaddingProperty, new Thickness(0)); Put(p, Block.LineHeightProperty, Row); Put(p, Block.LineStackingStrategyProperty, LineStackingStrategy.BlockLineHeight); Put(p, Paragraph.TextIndentProperty, 0.0);
-            Put(p, TextElement.FontSizeProperty, big ? 16.0 : 14.0); Put(p, TextElement.FontWeightProperty, big ? FontWeights.SemiBold : FontWeights.Normal); Put(p, TextElement.ForegroundProperty, done ? Soft : Ink);
-            foreach (var r in p.Inlines.OfType<Run>()) { var want = done ? TextDecorations.Strikethrough : null; if ((r.TextDecorations != null && r.TextDecorations.Count > 0) != done) r.TextDecorations = want; }
+            Put(p, TextElement.FontSizeProperty, big ? Rules.Title(Big) : Big); Put(p, TextElement.FontWeightProperty, big ? FontWeights.SemiBold : FontWeights.Normal); Put(p, TextElement.ForegroundProperty, done ? Soft : Ink);
+            foreach (var r in p.Inlines.OfType<Run>()) {
+                int k = Tag_(r); Put(r, TextElement.FontWeightProperty, (k & Rules.Bold) != 0 ? big ? FontWeights.Black : FontWeights.Bold : big ? FontWeights.SemiBold : FontWeights.Normal); Put(r, TextElement.FontStyleProperty, (k & Rules.Slant) != 0 ? FontStyles.Italic : FontStyles.Normal);
+                var want = done ? TextDecorations.Strikethrough : null; if ((r.TextDecorations != null && r.TextDecorations.Count > 0) != done) r.TextDecorations = want;
+            }
         }
     }
     static void Put(DependencyObject o, DependencyProperty p, object v) { if (!Equals(o.ReadLocalValue(p), v)) o.SetValue(p, v); }
     /// 換了語言：字型和唸出來的名字
-    public void Speak() { FontFamily = Document.FontFamily = Words.Font; System.Windows.Automation.AutomationProperties.SetName(this, T("content")); Under.Later(); }
-    /// 換貓、換紙之後重新上色
+    public void Speak() { FontFamily = Document.FontFamily = Faces.Of(Face); System.Windows.Automation.AutomationProperties.SetName(this, T("content")); Under.Later(); }
+    /// 換貓、換紙、換字之後重新上色
     public void Dress() {
-        var c = Cat.CollarColor; CaretBrush = Cat.Collar; SelectionBrush = Cat.Collar; SelectionOpacity = Dark ? .5 : .3; Foreground = Ink; own = true; foreach (var p in Lines) p.ClearValue(TextElement.ForegroundProperty); Style_(); own = false; Under.Later();
+        var c = Cat.CollarColor; CaretBrush = Cat.Collar; SelectionBrush = Cat.Collar; SelectionOpacity = Dark ? .5 : .3; Foreground = Ink; own = true; var f = Faces.Of(Face); if (!Equals(FontFamily, f)) FontFamily = Document.FontFamily = f; FontSize = Document.FontSize = Big; foreach (var p in Lines) p.ClearValue(TextElement.ForegroundProperty); Style_(); own = false; Under.Later();
     }
 
     // ── 改動 ──
@@ -97,24 +120,28 @@ class Page : RichTextBox {
     void Keep(State s) { undo.Push(s); redo.Clear(); }
     public void Apply(Change c) {
         if (Composing) return; var was = Now(); string t = was.Text.Substring(0, c.At) + c.With + was.Text.Substring(c.At + c.Length); if (t == was.Text) { Select(c.Caret, c.Select); return; }
-        Keep(was); Write(t, c.Caret, c.Select); still = Now(); typing = false; Changed(); CaretIntoView();
+        Keep(was); Write(t, With(was, c), c.Caret, c.Select); still = Now(); typing = false; Changed(); CaretIntoView();
     }
+    int[] With(State s, Change c) { return s.Looks.Take(c.At).Concat(Rules.Carry(s.Text.Substring(c.At, c.Length), s.Looks.Skip(c.At).Take(c.Length).ToList(), c.With, pen)).Concat(s.Looks.Skip(c.At + c.Length)).ToArray(); }
     /// 打進來的字：連著打的算同一次復原
     void Typed(string s) {
         var was = Now(); var c = Rules.Edit(was.Text, was.At, was.Length, s); string t = was.Text.Substring(0, c.At) + c.With + was.Text.Substring(c.At + c.Length); if (!typing || (DateTime.UtcNow - last).TotalSeconds > 1.2) Keep(was); typing = true; last = DateTime.UtcNow; redo.Clear();
-        Write(t, c.Caret, c.Select); still = Now(); Changed(); CaretIntoView();
+        Write(t, With(was, c), c.Caret, c.Select); still = Now(); Changed(); CaretIntoView();
     }
     void CaretIntoView() { Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => { var r = CaretPosition.GetCharacterRect(LogicalDirection.Forward); if (r.Bottom > ActualHeight - 6) ScrollToVerticalOffset(VerticalOffset + r.Bottom - ActualHeight + Top_ + 4); else if (r.Top < 0) ScrollToVerticalOffset(VerticalOffset + r.Top - 4); })); }
     /// 系統自己改完字之後：記到復原裡、整理樣子
     void Settle() {
         if (own) return; if (Composing) { Under.Later(); return; }
-        if (!Lines.Any()) { Write("", 0, 0); }
+        if (!Lines.Any()) { Write("", new int[0], 0, 0); }
         string t = Read(); if (t == still.Text) { Text = t; Under.Later(); return; }
         if (!typing || (DateTime.UtcNow - last).TotalSeconds > 1.2) Keep(still); typing = true; last = DateTime.UtcNow; redo.Clear();
-        own = true; Style_(); own = false; still = Now(); Text = t; Under.Later(); Changed();
+        // 哪一段是新的：游標後面沒變的不算，前面沒變的也不算
+        string o = still.Text; int e = 0, b = 0, most = Math.Min(o.Length, t.Length), tail = Math.Min(most, t.Length - At); while (e < tail && o[o.Length - 1 - e] == t[t.Length - 1 - e]) e++; while (b < most - e && o[b] == t[b]) b++;
+        Looks = Plain(t, still.Looks.Take(b).Concat(Enumerable.Repeat(pen, t.Length - b - e)).Concat(still.Looks.Skip(o.Length - e)).ToArray());
+        own = true; Style_(); own = false; still = Now(); Text = t; Pick(); Mend(); Under.Later(); Changed();
     }
     public void Undo_() { Swap(undo, redo); } public void Redo_() { Swap(redo, undo); }
-    void Swap(Stack<State> from, Stack<State> to) { if (Composing || from.Count == 0) return; to.Push(Now()); var s = from.Pop(); Write(s.Text, s.At, s.Length); still = Now(); typing = false; Changed(); CaretIntoView(); }
+    void Swap(Stack<State> from, Stack<State> to) { if (Composing || from.Count == 0) return; to.Push(Now()); var s = from.Pop(); Write(s.Text, s.Looks, s.At, s.Length); still = Now(); typing = false; Changed(); CaretIntoView(); }
     void ClearAcross() { if (Composing) return; int a = At, n = Length_; if (n > 0 && Read().Substring(a, n).Contains("\n")) Apply(Rules.Edit(Read(), a, n, "")); }
     public void ToggleList() { Focus(); Apply(Rules.List(Read(), At, Length_)); }
     public void Tick(int i) { var c = Rules.Tick(Read(), i); if (c == null) return; int a = At, n = Length_; var k = c.Value; Apply(new Change(k.At, k.Length, k.With, a, n)); Ticked(k.With == "☑"); }
@@ -122,9 +149,31 @@ class Page : RichTextBox {
     public void Insert(string s) { Apply(Rules.Edit(Read(), At, Length_, s)); }
     bool Copy_() { int n = Length_; if (n == 0) return false; try { Clipboard.SetDataObject(Rules.ForCopy(Read().Substring(At, n)).Replace("\n", "\r\n"), true); return true; } catch { return false; } }
 
+    // ── 粗、斜、螢光筆、底線 ──
+
+    /// 接下來打的字照前一個字的樣子；在行首就照後面那個字
+    void Pick() {
+        string t = Text; int a = At, i = Length_ > 0 || a == 0 || t[a - 1] == '\n' || Rules.IsMark(t[a - 1]) && a - 1 == Rules.LineStart(t, a - 1) ? a : a - 1; pen = i < Looks.Length ? Looks[i] : 0;
+    }
+    IEnumerable<int> Chosen() { int a = At, n = Length_; string t = Text; return Enumerable.Range(a, n).Where(i => t[i] != '\n' && !(Rules.IsMark(t[i]) && i == Rules.LineStart(t, i))); }
+    /// 選到的字共同的樣子；沒選字就是接下來要打的樣子
+    public int Worn { get {
+        if (Length_ == 0) return pen; int? all = null; foreach (int i in Chosen()) { int k = Looks[i]; if (all == null) all = k; else { int a = all.Value; all = a & k & 3 | (Rules.MarkOf(a) == Rules.MarkOf(k) ? a & 28 : 0) | (Rules.UnderOf(a) == Rules.UnderOf(k) ? a & 224 : 0); } } return all ?? 0;
+    } }
+    /// 哪一枝筆：bold、slant，或 mark、under 加上第幾種顏色。已經是這樣就拿掉；沒選字的話，從下一個字開始
+    public void Wear(string w, int n = 0) {
+        if (Composing) return; int now = Worn; Func<int, int> f;
+        if (w == "bold") f = k => (now & Rules.Bold) == 0 ? k | Rules.Bold : k & ~Rules.Bold; else if (w == "slant") f = k => (now & Rules.Slant) == 0 ? k | Rules.Slant : k & ~Rules.Slant;
+        else { Prefs.Set(w, n + ""); if (w == "mark") f = k => Rules.Marked(k, Rules.MarkOf(now) == n ? 0 : n); else f = k => Rules.Undered(k, Rules.UnderOf(now) == n ? 0 : n); }
+        if (Length_ == 0) { pen = f(pen); return; }
+        var was = Now(); var l = (int[])Looks.Clone(); foreach (int i in Chosen()) l[i] = f(l[i]); if (l.SequenceEqual(Looks)) return; Keep(was); Write(was.Text, l, was.At, was.Length); still = Now(); typing = false; Changed(); Pens.Refresh();
+    }
+    /// 快速鍵用上次的顏色；已經有別的顏色就拿掉
+    public void Toggle(string w) { int k = Worn, n = w == "mark" ? Rules.MarkOf(k) : Rules.UnderOf(k); if (n == 0 && !int.TryParse(Prefs.Get(w, "1"), out n)) n = 1; Wear(w, Math.Min(4, Math.Max(1, n))); }
+
     void Command(object o, ExecutedRoutedEventArgs e) {
         var c = e.Command; if (c == ApplicationCommands.Copy) Copy_(); else if (c == ApplicationCommands.Cut) { if (Copy_()) Insert(""); } else if (c == ApplicationCommands.Paste) Paste_(); else if (c == ApplicationCommands.Undo) Undo_(); else if (c == ApplicationCommands.Redo) Redo_();
-        else { var r = c as RoutedCommand; if (r == null || r.OwnerType != typeof(EditingCommands) || !(r.Name.StartsWith("Toggle") || r.Name.StartsWith("Align") || r.Name.Contains("FontSize") || r.Name.Contains("Indentation"))) return; }   // 粗體、置中這類一律不要
+        else { var r = c as RoutedCommand; if (r == null || r.OwnerType != typeof(EditingCommands) || !(r.Name.StartsWith("Toggle") || r.Name.StartsWith("Align") || r.Name.Contains("FontSize") || r.Name.Contains("Indentation"))) return; }   // 系統自己的粗體、置中這類一律不要
         e.Handled = true;
     }
     protected override void OnPreviewKeyDown(KeyEventArgs e) {
@@ -140,6 +189,8 @@ class Page : RichTextBox {
         else if (k == Key.Back && (across || n == 0 && (a == 0 || a == Rules.LineStart(s, a) || a == Rules.LineStart(s, a) + 1 && Rules.IsMark(s[a - 1])))) { if (across) Apply(Rules.Edit(s, a, n, "")); else if (a > 0) Apply(Rules.Edit(s, a - 1, 1, "")); }
         else if (k == Key.Delete && m == 0 && (across || n == 0 && a < s.Length && s[a] == '\n')) Apply(Rules.Edit(s, a, across ? n : 1, ""));
         else if (k == Key.Z && ctrl) Undo_(); else if (k == Key.Y && ctrl || k == Key.Z && both) Redo_(); else if (k == Key.L && both) ToggleList(); else if (k == Key.U && both) Tick(a);
+        else if (k == Key.B && ctrl) Wear("bold"); else if (k == Key.I && ctrl) Wear("slant"); else if (k == Key.U && ctrl) Toggle("under"); else if (k == Key.H && both) Toggle("mark");
+        else if ((k == Key.OemPlus || k == Key.Add) && (ctrl || both)) Grow(1); else if ((k == Key.OemMinus || k == Key.Subtract) && ctrl) Grow(-1); else if ((k == Key.D0 || k == Key.NumPad0) && ctrl) Grow(0);
         else if (k == Key.Escape) Leave(); else if (k == Key.Tab) return true; else return false;
         return true;
     }
@@ -155,30 +206,55 @@ class Page : RichTextBox {
         }
         return l;
     }
+    /// 這幾個字在畫面上佔的地方，一行一塊
+    public List<Rect> Boxes(int at, int len) {
+        var l = new List<Rect>(); TextPointer s = Pointer(at), end = Pointer(at + len);
+        for (int i = 0; i < 500 && s != null && s.CompareTo(end) < 0; i++) {
+            var next = s.GetLineStartPosition(1); var e = next == null || next.CompareTo(end) > 0 || next.CompareTo(s) <= 0 ? end : next; Rect a = s.GetCharacterRect(LogicalDirection.Forward), b = e.GetCharacterRect(LogicalDirection.Backward);
+            if (!a.IsEmpty && !b.IsEmpty && b.Right > a.Left) l.Add(new Rect(a.Left, a.Top, b.Right - a.Left, a.Height)); if (e == end) break; s = e;
+        }
+        return l;
+    }
     int RingAt(Point p) { foreach (var r in Rings()) { var b = r.Value; b.Inflate(5, 5.5); if (b.Contains(p)) return r.Key; } return -1; }
-    protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e) { int i = RingAt(e.GetPosition(this)); if (i >= 0) { Tick(i); e.Handled = true; } else base.OnPreviewMouseLeftButtonDown(e); }
+    /// 用滑鼠選好字，筆就在旁邊
+    protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e) { base.OnPreviewMouseLeftButtonUp(e); Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => { if (!Composing && Length_ > 0 && IsKeyboardFocusWithin) Pens.Show(this); })); }
+    protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e) { Pens.Hide(); int i = RingAt(e.GetPosition(this)); if (i >= 0) { Tick(i); e.Handled = true; } else base.OnPreviewMouseLeftButtonDown(e); }
     protected override void OnPreviewMouseMove(MouseEventArgs e) { Cursor = e.LeftButton == MouseButtonState.Released && RingAt(e.GetPosition(this)) >= 0 ? Cursors.Hand : Cursors.IBeam; base.OnPreviewMouseMove(e); }
 }
 
-/// 字後面的那一層：虛線、圓圈、捲動的位置
+/// 字後面的那一層：螢光筆、底線、虛線、圓圈、捲動的位置
 class Under : FrameworkElement {
     readonly Page page; bool waiting; public bool Bar;
     public Under(Page p) { page = p; IsHitTestVisible = false; ClipToBounds = true; }
     public void Later() { if (waiting) return; waiting = true; Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => { waiting = false; InvalidateVisual(); })); }
     protected override void OnRender(DrawingContext dc) {
         bool dark = page.Fur && page.Cat.Black; double w = ActualWidth, h = ActualHeight, off = page.VerticalOffset;
+        double row = page.Row, big = page.Big, k15 = page.Ring / 15, low = page.Base; Strokes(dc, dark, h, low, big);
         if (page.Ruled) {
             var pen = new Pen(dark ? Shape.Grey(1, .2) : Shape.Grey(.1, page.Fur ? .2 : .17), 1) { DashStyle = new DashStyle(new[] { 3.5, 3.5 }, 0), DashCap = PenLineCap.Flat }; pen.Freeze();
-            for (double y = Page.Top_ + Page.Row + 1.5 - off % Page.Row; y < h; y += Page.Row) dc.DrawLine(pen, new Point(Page.Left_ - 1, y), new Point(w - Page.Left_ + 1, y));
+            for (double y = Page.Top_ + low + row - 1.5 - Rules.Base(big) - off % row; y < h; y += row) dc.DrawLine(pen, new Point(Page.Left_ - 1, y), new Point(w - Page.Left_ + 1, y));
         }
         foreach (var r in page.Rings()) {
             var b = r.Value; if (b.Bottom < 0 || b.Top > h) continue; var c = new Point(b.X + b.Width / 2, b.Y + b.Height / 2);
             if (r.Key < page.Text.Length && page.Text[r.Key] == Rules.Done) {
-                var k = page.Cat.CollarColor; k.A = (byte)(dark ? 204 : 153); dc.DrawEllipse(new SolidColorBrush(k), null, c, 7.5, 7.5);
-                var g = new StreamGeometry(); using (var o = g.Open()) { o.BeginFigure(new Point(b.X + 4.3, c.Y + .2), false, false); o.LineTo(new Point(b.X + 6.7, c.Y + 2.7), true, true); o.LineTo(new Point(b.Right - 4.1, c.Y - 2.6), true, true); } dc.DrawGeometry(null, Shape.Line(Brushes.White, 1.7), g);
-            } else dc.DrawEllipse(null, new Pen(dark ? Shape.Grey(1, .5) : Shape.Grey(.16, .36), 1.4), c, 6.8, 6.8);
+                var k = page.Cat.CollarColor; k.A = (byte)(dark ? 204 : 153); dc.DrawEllipse(new SolidColorBrush(k), null, c, b.Width / 2, b.Width / 2);
+                var g = new StreamGeometry(); using (var o = g.Open()) { o.BeginFigure(new Point(b.X + 4.3 * k15, c.Y + .2 * k15), false, false); o.LineTo(new Point(b.X + 6.7 * k15, c.Y + 2.7 * k15), true, true); o.LineTo(new Point(b.Right - 4.1 * k15, c.Y - 2.6 * k15), true, true); } dc.DrawGeometry(null, Shape.Line(Brushes.White, 1.7 * k15), g);
+            } else dc.DrawEllipse(null, new Pen(dark ? Shape.Grey(1, .5) : Shape.Grey(.16, .36), 1.4 * k15), c, b.Width / 2 - .7, b.Width / 2 - .7);
         }
-        if (page.Text == "" && !page.Composing) { var t = new FormattedText(T("write"), System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(Words.Font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 14, dark ? Shape.Grey(1, .3) : Shape.Grey(.16, .3), VisualTreeHelper.GetDpi(this).PixelsPerDip); dc.DrawText(t, new Point(Page.Left_ + 1, Page.Top_ + Page.Row - t.Height)); }
+        if (page.Text == "" && !page.Composing) { var t = new FormattedText(T("write"), System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(page.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), big, dark ? Shape.Grey(1, .3) : Shape.Grey(.16, .3), VisualTreeHelper.GetDpi(this).PixelsPerDip); dc.DrawText(t, new Point(Page.Left_ + 1, Page.Top_ + low - t.Baseline)); }
         double all = page.ExtentHeight, see = page.ViewportHeight; if (Bar && all > see + 1 && see > 0) { double t = Math.Max(22, (h - 12) * see / all), y = 6 + (h - 12 - t) * off / Math.Max(1, all - see); dc.DrawRoundedRectangle(dark ? Shape.Grey(1, .35) : Shape.Grey(0, .22), null, new Rect(w - 8, y, 4, t), 2, 2); }
+    }
+    /// 螢光筆和底線畫在字的後面，像筆塗上去的
+    void Strokes(DrawingContext dc, bool dark, double h, double low, double big) {
+        var l = page.Looks; if (page.Composing || page.Text.Length != l.Length) return;   // 組字的時候字和樣子暫時對不上，選好字馬上補
+        foreach (bool mark in new[] { true, false }) for (int i = 0; i < l.Length;) {
+            int n = mark ? Rules.MarkOf(l[i]) : Rules.UnderOf(l[i]), e = i + 1; while (e < l.Length && (mark ? Rules.MarkOf(l[e]) : Rules.UnderOf(l[e])) == n) e++;
+            if (n > 0) foreach (var b in page.Boxes(i, e - i)) {
+                if (b.Bottom < 0 || b.Top > h) continue; double y = b.Top + (b.Height - page.Row) / 2 + low;
+                if (mark) { var c = Pens.Marks[n - 1]; c.A = (byte)(dark ? 128 : 184); dc.DrawRoundedRectangle(new SolidColorBrush(c), null, new Rect(b.X - 1.5, y - big * .96, b.Width + 3, big * 1.22), 3.5, 3.5); }
+                else dc.DrawLine(Shape.Line(new SolidColorBrush(Pens.Unders[n - 1]), big / 7), new Point(b.X + 1, y + big * .27), new Point(Math.Max(b.X + 1, b.Right - 1), y + big * .27));
+            }
+            i = e;
+        }
     }
 }

@@ -14,6 +14,11 @@ public static class U {
     [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; } [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
     public static List<string> Windows(int id) { var l = new List<string>(); EnumWindows((h, p) => { uint q; GetWindowThreadProcessId(h, out q); if (q == id && IsWindowVisible(h)) { var s = new StringBuilder(200); GetWindowText(h, s, 200); R r; GetWindowRect(h, out r); l.Add(r.L + "," + r.T + "," + (r.Rt - r.L) + "," + (r.B - r.T) + "," + s); } return true; }, IntPtr.Zero); return l; }
     public static void Click(int x, int y, bool right) { SetCursorPos(x, y); System.Threading.Thread.Sleep(250); mouse_event(right ? 8u : 2u, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(right ? 16u : 4u, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(500); }
+    [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
+    public static void Drag(int x, int y, int tx, int ty, bool shift) {
+        SetCursorPos(x, y); System.Threading.Thread.Sleep(200); if (shift) keybd_event(0x10, 0, 0, IntPtr.Zero); mouse_event(2u, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(60);
+        for (int i = 1; i <= 20; i++) { SetCursorPos(x + (tx - x) * i / 20, y + (ty - y) * i / 20); System.Threading.Thread.Sleep(15); } mouse_event(4u, 0, 0, 0, IntPtr.Zero); if (shift) keybd_event(0x10, 0, 2, IntPtr.Zero); System.Threading.Thread.Sleep(500);
+    }
 }
 '@
 [U]::SetProcessDPIAware() | Out-Null
@@ -31,16 +36,28 @@ try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Say "解�
 $t = "$env:TEMP\st"; Go '1' "$t\a"; Go '2' "$t\a"; Go 'brokenEarly' "$t\e"; Go 'brokenLate' "$t\l"; Go 'show' "$t\s"; New-Item "$Out\樣子" -ItemType Directory -Force | Out-Null; Copy-Item "$t\s\*.png" "$Out\樣子" -ErrorAction Ignore
 
 # 正式版，像使用者那樣用
-$notes = "$env:APPDATA\Stickitty\Notes"; function Texts { Start-Sleep -Milliseconds 900; @(Get-ChildItem $notes -Filter *.json -ErrorAction Ignore | ForEach-Object { (Get-Content $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json).text }) }
+$notes = "$env:APPDATA\Stickitty\Notes"; function Notes { Start-Sleep -Milliseconds 700; @(Get-ChildItem $notes -Filter *.json -ErrorAction Ignore | ForEach-Object { Get-Content $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json } | Sort-Object made) }
+function Texts { Start-Sleep -Milliseconds 900; @(Get-ChildItem $notes -Filter *.json -ErrorAction Ignore | ForEach-Object { (Get-Content $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json).text }) }
 $app = "$env:TEMP\下載 測試\Stickitty.exe"; New-Item (Split-Path $app) -ItemType Directory -Force | Out-Null; Copy-Item "$src\build\Stickitty.exe" $app   # 路徑有中文和空格
 $p = Start-Process $app -PassThru; Start-Sleep 7; Shot '1-第一次打開'; $w = [U]::Windows($p.Id); $w | ForEach-Object { Say "   視窗 $_" }
 Ok '第一次打開，便簽有出來' (-not $p.HasExited -and $w.Count -ge 1 -and (Texts).Count -eq 1) "結束了：$($p.HasExited)"
 if (-not $p.HasExited) {
     $q = $w[0].Split(','); $x = [int]$q[0]; $y = [int]$q[1]; $wd = [int]$q[2]; $h = [int]$q[3]
     [U]::Click($x + $wd / 2, $y + $h - 45, $false); [Windows.Forms.SendKeys]::SendWait('^{END}'); [Windows.Forms.SendKeys]::SendWait('{ENTER}hello'); Shot '2-點進去打字'; Ok '點進去打字，有存檔' ([bool]((Texts) -match 'hello'))
+    # 用滑鼠選第一行的字：筆跳出來，按 Ctrl+B，再點黃色那枝
+    $old = [U]::Windows($p.Id); [U]::Drag($x + 40, $y + 70, $x + 90, $y + 72, $false); Shot '2-選字'; $pens = @([U]::Windows($p.Id) | Where-Object { $_ -notin $old }); Ok '用滑鼠選好字，筆就出來' ($pens.Count -eq 1) ($pens -join ' | ')
+    [Windows.Forms.SendKeys]::SendWait('^b'); Ok 'Ctrl+B 變粗' ([bool]((Notes)[0].styles.as -match 'bold'))
+    if ($pens.Count) { $q = $pens[0].Split(','); [U]::Click([int]$q[0] + 9 + 5 + 46 + 9 + 11, [int]$q[1] + [int]$q[3] / 2, $false); Shot '2-畫上去'; Ok '點黃色那枝，畫上螢光筆' ([bool]((Notes)[0].styles.as -match 'bold mark-yellow')) ((Notes)[0].styles | ConvertTo-Json -Compress) }
+    [Windows.Forms.SendKeys]::SendWait('^{END}'); [Windows.Forms.SendKeys]::SendWait('^z'); [Windows.Forms.SendKeys]::SendWait('^y'); [Windows.Forms.SendKeys]::SendWait('^{END}')
     [Windows.Forms.SendKeys]::SendWait('^%n'); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('second{ENTER}line'); Shot '3-快速鍵新增'; Ok 'Ctrl+Alt+N 新增一張，直接可以打字' ((Texts).Count -eq 2 -and [bool]((Texts) -match "second\nline")) ((Texts) -join ' | ')
     [U]::Click($x + $wd / 2, $y + $h - 45, $true); Start-Sleep 1; Shot '4-右鍵選單'; $n = [U]::Windows($p.Id).Count; Ok '右鍵選單有出來' ($n -ge 3) "$n 個視窗"; [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
     [U]::Click($x + 18 + 22, $y + 18 + 24, $false); Start-Sleep 1; Shot '5-點貓頭收起來'; $s = @(Get-ChildItem $notes -Filter *.json | ForEach-Object { (Get-Content $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json).folded }); Ok '點貓頭收起來' ($s -contains $true)
+    # 貓頭排隊：都收起來，拖到旁邊、整隊拖走、按 Shift 帶走一隻
+    $a, $b = Notes; $w2 = [U]::Windows($p.Id); [U]::Click($b.x + 22, $b.y + 24, $false); $a, $b = Notes; Ok '兩張都收起來' ($a.folded -and $b.folded)
+    [U]::Drag($a.x + 22, $a.y + 20, 500, 400, $false); [U]::Drag($b.x + 22, $b.y + 20, 500 + 49 + 7, 400 - 6, $false); Shot '5-靠過去'; $a, $b = Notes; Ok '拖到旁邊就排成一隊' ($a.line.id -and $a.line.id -eq $b.line.id -and $b.x -eq $a.x + 49 -and $b.y -eq $a.y) "$($a.x),$($a.y) $($b.x),$($b.y)"
+    $ox = $a.x; $oy = $a.y; [U]::Drag($b.x + 22, $b.y + 20, $b.x + 122, $b.y + 90, $false); $a, $b = Notes; Ok '拖一隻，整隊一起走' ($a.x -eq $ox + 100 -and $a.y -eq $oy + 70 -and $b.x -eq $a.x + 49) "$($a.x),$($a.y) $($b.x),$($b.y)"
+    [U]::Drag($a.x + 22, $a.y + 20, $a.x + 222, $a.y + 220, $true); $a, $b = Notes; Shot '5-按 Shift 帶走'; Ok '按 Shift 只帶走一隻' (-not $a.line -and -not $b.line -and $a.x -eq $ox + 300 -and $b.x -eq $ox + 100) "$($a.x),$($a.y) $($b.x),$($b.y)"
+    [Windows.Forms.SendKeys]::SendWait('^%l'); Start-Sleep 1; Shot '5-全部收好'; $a, $b = Notes; Ok 'Ctrl+Alt+L 全部排好' ($a.line.id -and $a.line.id -eq $b.line.id)
     Start-Process $app; Start-Sleep 3; Ok '再打開一次不會變兩個' (@(Get-Process Stickitty -ErrorAction Ignore).Count -eq 1)
     $before = (Texts) -join '|'; Stop-Process $p -Force; Start-Sleep 1; $p = Start-Process $app -PassThru; Start-Sleep 5; Shot '6-重開'; Ok '關掉重開，兩張都在、內容一樣' (-not $p.HasExited -and [U]::Windows($p.Id).Count -ge 2 -and ((Texts) -join '|') -eq $before); if (-not $p.HasExited) { Stop-Process $p -Force }
 }

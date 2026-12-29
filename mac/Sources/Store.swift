@@ -3,12 +3,16 @@ import AppKit
 /// 一張便簽。一張一個 JSON 檔，格式寫在 shared/note-format.md，Windows 版讀寫同一種
 final class Note: Codable {
     var id = UUID().uuidString.lowercased(), text = "", cat = Cat.white
+    var styles: [Rules.Run] = [], font = "", size = Rules.normal   // 粗、斜、螢光筆、底線；整張的字體和大小
     var look = Look.card, lines = false       // 白底／整張毛色；有沒有虛線
     var alpha = 1.0, top = true, folded = false
     var x = 0.0, y = 0.0, w = 250.0, h = 218.0   // 左上角起算；收起來時 w、h 仍是打開的大小
+    var line: Seat?                           // 排在哪一隊的第幾個
     var made = Date(), changed = Date(), gone: Date?
     enum Look: String, Codable { case card, fur }
-    enum CodingKeys: String, CodingKey { case id, text, cat, look, lines, alpha, top, folded, x, y, w, h, made, changed, gone }
+    /// 隊伍裡的位子：id 是哪一隊，x、y 是這個位子的左上角
+    struct Seat: Codable, Equatable { var id: String, seat: Int, way: Rules.Way, x: Double, y: Double }
+    enum CodingKeys: String, CodingKey { case id, text, styles, font, size, cat, look, lines, alpha, top, folded, x, y, w, h, line, made, changed, gone }
     init() {}
     /// 少了哪一項就用預設值，舊檔案、Windows 版的檔案都讀得進來
     init(from d: Decoder) throws {
@@ -16,7 +20,9 @@ final class Note: Codable {
         func get<T: Decodable>(_ k: CodingKeys, _ v: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? v }
         cat = get(.cat, .white); look = get(.look, .card); lines = get(.lines, false); alpha = min(1, max(0.3, get(.alpha, 1))); top = get(.top, true); folded = get(.folded, false)
         x = get(.x, 0); y = get(.y, 0); w = get(.w, 250); h = get(.h, 218); made = get(.made, Date()); changed = get(.changed, Date()); gone = try? c.decodeIfPresent(Date.self, forKey: .gone)
+        styles = get(.styles, []); font = get(.font, ""); size = min(60, max(8, get(.size, Rules.normal))); line = (try? c.decodeIfPresent(Seat.self, forKey: .line)) ?? nil
     }
+    var face: Face { Face(rawValue: font) ?? .plain }
     var empty: Bool { text.allSatisfy { $0.isWhitespace || $0 == "☐" || $0 == "☑" } }
 }
 
@@ -78,8 +84,9 @@ final class Note: Codable {
 enum Prefs {
     static let d = UserDefaults.standard
     static func setup() {
-        d.register(defaults: ["cat": "", "look": "card", "lines": false])   // cat 空的＝輪流換；look、lines 跟著上次選的
+        d.register(defaults: ["cat": "", "look": "card", "lines": false, "size": Rules.normal, "lineUp": true, "mark": 1, "under": 1])   // cat 空的＝輪流換；look、lines 跟著上次選的
         if !d.bool(forKey: "keysSet") { set(.new, .new); set(.hide, .hide); d.set(true, forKey: "keysSet") }
+        if !d.bool(forKey: "lineKeySet") { set(.line, .line); d.set(true, forKey: "lineKeySet") }   // 1.1 才有的快速鍵
     }
     static func key(_ a: Act) -> Key? { d.data(forKey: "key.\(a.rawValue)").flatMap { try? JSONDecoder().decode(Key.self, from: $0) } }
     static func set(_ a: Act, _ k: Key?) { d.set(k.flatMap { try? JSONEncoder().encode($0) }, forKey: "key.\(a.rawValue)") }

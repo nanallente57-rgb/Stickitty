@@ -28,6 +28,7 @@ import SwiftUI
 struct StatusView: View {
     let cat: Cat, away: () -> Void
     @State private var open = false
+    @State private var every = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
@@ -37,6 +38,9 @@ struct StatusView: View {
             VStack(spacing: 2) {
                 row(T("new"), "plus", Prefs.key(.new)?.label) { App.shared.new() }
                 row(Sheet.hidden ? T("showAll") : T("hideAll"), Sheet.hidden ? "eye" : "eye.slash", Prefs.key(.hide)?.label) { Sheet.hideAll(!Sheet.hidden) }.disabled(Store.shown.isEmpty)
+                row(Line.canPutBack ? T("putBack") : T("lineUp"), Line.canPutBack ? "arrow.uturn.backward" : "square.stack.3d.down.right", Prefs.key(.line)?.label) { Line.tidy() }.disabled(Store.shown.isEmpty)
+                let l = Store.shown; StatusRow(title: T("find"), symbol: "magnifyingglass", hint: l.isEmpty ? nil : T("sheets", l.count), tint: cat.tint, turn: l.isEmpty ? nil : every) { every.toggle(); StatusPanel.shared.fit() }.disabled(l.isEmpty)
+                if every { ScrollView { VStack(spacing: 2) { ForEach(l, id: \.id) { n in let t = Rules.sum(n.text); StatusRow(title: t.title.isEmpty ? T("blank") : t.title, pic: Shape.icon(n.cat, 20), hint: t.left > 0 ? "\(t.left)" : nil, tint: cat.tint) { away(); Sheet.find(n) } } } }.frame(height: min(264, CGFloat(l.count) * 34)) }
             }
             Divider().padding(.horizontal, 7)
             VStack(spacing: 2) {

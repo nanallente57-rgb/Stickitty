@@ -2,15 +2,20 @@ import AppKit
 
 /// 每一行一樣高，虛線才對得上；圓圈那個字換成固定寬度的空位，圈由 Page 自己畫
 private final class Grid: NSLayoutManager {
+    var row: CGFloat = 26
     override func setExtraLineFragmentRect(_ r: NSRect, usedRect u: NSRect, textContainer c: NSTextContainer) {
-        var r = r, u = u; r.size.height = Page.row; u.size.height = Page.row; super.setExtraLineFragmentRect(r, usedRect: u, textContainer: c)
+        var r = r, u = u; r.size.height = row; u.size.height = row; super.setExtraLineFragmentRect(r, usedRect: u, textContainer: c)
     }
 }
 
 /// 寫字的地方：內容是純文字，行首的 ☐ ☑ 畫成圓圈
 @MainActor final class Page: NSTextView, @preconcurrency NSLayoutManagerDelegate, @preconcurrency NSTextStorageDelegate {
-    nonisolated static let row: CGFloat = 26, base: CGFloat = 18, indent: CGFloat = 23, ring: CGFloat = 15, inset = NSSize(width: 13, height: 9)
-    var cat = Cat.white, fur = false, ruled = false
+    nonisolated static let inset = NSSize(width: 13, height: 9)
+    var cat = Cat.white, fur = false, ruled = false, face = Face.plain, size: CGFloat = Rules.normal
+    /// 一行多高、字的底在哪、待辦內縮多少、圓圈多大，都跟著字的大小
+    var row: CGFloat { Rules.row(size) }; private var base: CGFloat { Rules.base(size) }; private var indent: CGFloat { size + 9 }; var ring: CGFloat { size + 1 }
+    /// 接下來打的字是什麼樣子
+    private var pen = 0
     /// 字改了；打了勾（true＝做完一件）
     var changed: () -> Void = {}, ticked: (Bool) -> Void = { _ in }, leave: () -> Void = {}
     private var own = false, goingLeft = false
@@ -19,14 +24,14 @@ private final class Grid: NSLayoutManager {
     private var ink: NSColor { dark ? NSColor(white: 1, alpha: 0.92) : NSColor(white: 0.16, alpha: 1) }
     private var soft: NSColor { dark ? NSColor(white: 1, alpha: 0.45) : NSColor(white: 0.16, alpha: 0.42) }
 
-    init(_ text: String) {
+    init(_ text: String, _ looks: [Int] = []) {
         let g = Grid(), c = NSTextContainer(size: NSSize(width: 200, height: CGFloat.greatestFiniteMagnitude)); c.widthTracksTextView = true; c.lineFragmentPadding = 0
         store.addLayoutManager(g); g.addTextContainer(c); super.init(frame: NSRect(x: 0, y: 0, width: 200, height: 100), textContainer: c)
         g.delegate = self; store.delegate = self; delegate = self
         isVerticallyResizable = true; autoresizingMask = [.width]; maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude); textContainerInset = Self.inset
-        isRichText = false; importsGraphics = false; allowsUndo = true; drawsBackground = false; usesFontPanel = false; usesFindBar = false; isAutomaticQuoteSubstitutionEnabled = false; isAutomaticDashSubstitutionEnabled = false
+        isRichText = true; importsGraphics = false; allowsUndo = true; drawsBackground = false; usesFontPanel = false; usesFindBar = false; isAutomaticQuoteSubstitutionEnabled = false; isAutomaticDashSubstitutionEnabled = false
         isAutomaticSpellingCorrectionEnabled = false; isContinuousSpellCheckingEnabled = false; isAutomaticLinkDetectionEnabled = false; inlinePredictionType = .no; writingToolsBehavior = .none; focusRingType = .none
-        store.replaceCharacters(in: NSRange(location: 0, length: 0), with: text); dress(); setSelectedRange(NSRange(location: (text as NSString).length, length: 0)); setAccessibilityLabel(T("content"))
+        store.replaceCharacters(in: NSRange(location: 0, length: 0), with: text); for x in Rules.runs(looks) where x.at + x.len <= store.length { store.addAttribute(.look, value: Rules.hear(x.look), range: NSRange(location: x.at, length: x.len)) }; dress(); setSelectedRange(NSRange(location: (text as NSString).length, length: 0)); setAccessibilityLabel(T("content"))
     }
     required init?(coder: NSCoder) { nil }
     override init(frame: NSRect, textContainer c: NSTextContainer?) { super.init(frame: frame, textContainer: c) }
@@ -36,20 +41,29 @@ private final class Grid: NSLayoutManager {
     func dress() {
         appearance = NSAppearance(named: dark ? .darkAqua : .aqua); insertionPointColor = NSColor(cgColor: cat.collar)!
         selectedTextAttributes = [.backgroundColor: NSColor(cgColor: cat.collar)!.withAlphaComponent(dark ? 0.45 : 0.26)]
-        typingAttributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: ink]
+        (layoutManager as! Grid).row = row; dip()
         store.beginEditing(); style(NSRange(location: 0, length: store.length)); store.endEditing(); needsDisplay = true
     }
-    /// 標題大一點；待辦內縮；做完的變淡、畫掉
+    private func dip() { typingAttributes = face.style(size, title: false, pen).merging([.foregroundColor: ink, .look: pen]) { $1 } }
+    /// 標題大一點；待辦內縮；做完的變淡、畫掉；粗、斜各自照每個字的樣子
     private func style(_ r: NSRange) {
         let t = store.string as NSString, title = Rules.titleLength(t); var i = Rules.lineStart(t, r.location); let end = max(Rules.lineEnd(t, r.location + r.length), i)
         while i < t.length, i <= end {
             let e = Rules.lineEnd(t, i), line = NSRange(location: i, length: min(e + 1, t.length) - i), m = Rules.mark(t, i), big = i == 0 && title > 0, p = NSMutableParagraphStyle()
-            if m != nil { p.headIndent = Self.indent }; p.lineBreakMode = .byWordWrapping
-            store.addAttributes([.font: NSFont.systemFont(ofSize: big ? 16 : 14, weight: big ? .semibold : .regular), .foregroundColor: m == Rules.done ? soft : ink, .paragraphStyle: p], range: line); store.removeAttribute(.strikethroughStyle, range: line)
+            if m != nil { p.headIndent = indent }; p.lineBreakMode = .byWordWrapping
+            store.addAttributes([.foregroundColor: m == Rules.done ? soft : ink, .paragraphStyle: p], range: line); store.removeAttribute(.strikethroughStyle, range: line)
+            if m != nil { store.removeAttribute(.look, range: NSRange(location: i, length: 1)) }; if e < t.length { store.removeAttribute(.look, range: NSRange(location: e, length: 1)) }   // 圓圈和換行沒有樣子
+            each(line, { $0 }) { store.addAttributes(face.style(big ? Rules.title(size) : size, title: big, $1), range: $0) }
             if m == Rules.done, e > i + 1 { store.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .strikethroughColor: soft], range: NSRange(location: i + 1, length: e - i - 1)) }
             i = e + 1
         }
     }
+    /// 一段一段看：pick 挑出要看的部分，一樣的連成一段
+    private func each(_ r: NSRange, _ pick: (Int) -> Int, _ f: (NSRange, Int) -> Void) {
+        var l: [(NSRange, Int)] = []; store.enumerateAttribute(.look, in: r) { v, q, _ in let k = pick(v as? Int ?? 0); if let z = l.last, z.1 == k { l[l.count - 1].0.length += q.length } else { l.append((q, k)) } }; for x in l { f(x.0, x.1) }
+    }
+    /// 每個字的樣子，存檔用
+    var looks: [Int] { var l = [Int](repeating: 0, count: store.length); each(NSRange(location: 0, length: store.length), { $0 }) { q, k in if k != 0 { for i in q.location..<NSMaxRange(q) { l[i] = k } } }; return l }
     func textStorage(_ t: NSTextStorage, willProcessEditing m: NSTextStorageEditActions, range r: NSRange, changeInLength d: Int) {
         guard m.contains(.editedCharacters) else { return }; style(r); if r.location > 0, Rules.lineStart(t.string as NSString, r.location) > 0 { style(NSRange(location: 0, length: 0)) }
     }
@@ -57,7 +71,7 @@ private final class Grid: NSLayoutManager {
     // MARK: 排版
 
     func layoutManager(_ l: NSLayoutManager, shouldSetLineFragmentRect r: UnsafeMutablePointer<NSRect>, lineFragmentUsedRect u: UnsafeMutablePointer<NSRect>, baselineOffset b: UnsafeMutablePointer<CGFloat>, in c: NSTextContainer, forGlyphRange g: NSRange) -> Bool {
-        r.pointee.size.height = Self.row; u.pointee.size.height = Self.row; b.pointee = Self.base; return true
+        r.pointee.size.height = row; u.pointee.size.height = row; b.pointee = base; return true
     }
     func layoutManager(_ l: NSLayoutManager, shouldGenerateGlyphs g: UnsafePointer<CGGlyph>, properties p: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes i: UnsafePointer<Int>, font f: NSFont, forGlyphRange r: NSRange) -> Int {
         let t = store.string as NSString; guard (0..<r.length).contains(where: { Rules.mark(t, i[$0]) != nil }) else { return 0 }
@@ -65,7 +79,7 @@ private final class Grid: NSLayoutManager {
         l.setGlyphs(g, properties: &q, characterIndexes: i, font: f, forGlyphRange: r); return r.length
     }
     func layoutManager(_ l: NSLayoutManager, shouldUse a: NSLayoutManager.ControlCharacterAction, forControlCharacterAt i: Int) -> NSLayoutManager.ControlCharacterAction { Rules.mark(store.string as NSString, i) != nil ? .whitespace : a }
-    func layoutManager(_ l: NSLayoutManager, boundingBoxForControlGlyphAt g: Int, for c: NSTextContainer, proposedLineFragment r: NSRect, glyphPosition p: NSPoint, characterIndex i: Int) -> NSRect { NSRect(x: p.x, y: p.y, width: Self.indent, height: Self.row) }
+    func layoutManager(_ l: NSLayoutManager, boundingBoxForControlGlyphAt g: Int, for c: NSTextContainer, proposedLineFragment r: NSRect, glyphPosition p: NSPoint, characterIndex i: Int) -> NSRect { NSRect(x: p.x, y: p.y, width: indent, height: row) }
 
     // MARK: 畫圓圈和虛線
 
@@ -75,27 +89,72 @@ private final class Grid: NSLayoutManager {
         let g = l.glyphRange(forBoundingRect: r.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y), in: c), q = l.characterRange(forGlyphRange: g, actualGlyphRange: nil), t = s
         var i = Rules.lineStart(t, min(q.location, t.length)), out: [(Int, NSRect)] = []
         while i < min(q.location + q.length + 1, t.length) {
-            if Rules.mark(t, i) != nil { let f = l.lineFragmentRect(forGlyphAt: l.glyphIndexForCharacter(at: i), effectiveRange: nil); out.append((i, NSRect(x: textContainerOrigin.x, y: textContainerOrigin.y + f.minY + (Self.row - Self.ring) / 2, width: Self.ring, height: Self.ring))) }
+            if Rules.mark(t, i) != nil { let f = l.lineFragmentRect(forGlyphAt: l.glyphIndexForCharacter(at: i), effectiveRange: nil); out.append((i, NSRect(x: textContainerOrigin.x, y: textContainerOrigin.y + f.minY + (row - ring) / 2, width: ring, height: ring))) }
             i = Rules.lineEnd(t, i) + 1
         }
         return out
     }
     override func drawBackground(in r: NSRect) {
-        super.drawBackground(in: r); guard let c = NSGraphicsContext.current?.cgContext else { return }
+        super.drawBackground(in: r); guard let c = NSGraphicsContext.current?.cgContext else { return }; strokes(in: r, c)
         if ruled {
             c.setStrokeColor(dark ? CGColor(gray: 1, alpha: 0.2) : CGColor(gray: 0.1, alpha: fur ? 0.2 : 0.17)); c.setLineWidth(1); c.setLineDash(phase: 0, lengths: [3.5, 3.5])
-            let first = textContainerOrigin.y + Self.row - 1.5; var y = first + max(0, ((r.minY - first) / Self.row).rounded(.down)) * Self.row
-            while y < r.maxY + 1 { c.move(to: CGPoint(x: Self.inset.width - 1, y: y)); c.addLine(to: CGPoint(x: bounds.width - Self.inset.width + 1, y: y)); y += Self.row }
+            let first = textContainerOrigin.y + row - 1.5; var y = first + max(0, ((r.minY - first) / row).rounded(.down)) * row
+            while y < r.maxY + 1 { c.move(to: CGPoint(x: Self.inset.width - 1, y: y)); c.addLine(to: CGPoint(x: bounds.width - Self.inset.width + 1, y: y)); y += row }
             c.strokePath(); c.setLineDash(phase: 0, lengths: [])
         }
-        c.setLineCap(.round); c.setLineJoin(.round)
+        c.setLineCap(.round); c.setLineJoin(.round); let k = ring / 15
         for (i, b) in rings(in: r) {
             if s.character(at: i) == Rules.done {
-                c.setFillColor(cat.collar.copy(alpha: dark ? 0.8 : 0.6)!); c.fillEllipse(in: b); c.setStrokeColor(.white); c.setLineWidth(1.7)
-                c.addLines(between: [CGPoint(x: b.minX + 4.3, y: b.midY + 0.2), CGPoint(x: b.minX + 6.7, y: b.midY + 2.7), CGPoint(x: b.maxX - 4.1, y: b.midY - 2.6)]); c.strokePath()
-            } else { c.setStrokeColor(dark ? CGColor(gray: 1, alpha: 0.5) : CGColor(gray: 0.16, alpha: 0.36)); c.setLineWidth(1.4); c.strokeEllipse(in: b.insetBy(dx: 0.7, dy: 0.7)) }
+                c.setFillColor(cat.collar.copy(alpha: dark ? 0.8 : 0.6)!); c.fillEllipse(in: b); c.setStrokeColor(.white); c.setLineWidth(1.7 * k)
+                c.addLines(between: [CGPoint(x: b.minX + 4.3 * k, y: b.midY + 0.2 * k), CGPoint(x: b.minX + 6.7 * k, y: b.midY + 2.7 * k), CGPoint(x: b.maxX - 4.1 * k, y: b.midY - 2.6 * k)]); c.strokePath()
+            } else { c.setStrokeColor(dark ? CGColor(gray: 1, alpha: 0.5) : CGColor(gray: 0.16, alpha: 0.36)); c.setLineWidth(1.4 * k); c.strokeEllipse(in: b.insetBy(dx: 0.7, dy: 0.7)) }
         }
-        if s.length == 0, !hasMarkedText() { (T("write") as NSString).draw(at: NSPoint(x: textContainerOrigin.x + 1, y: textContainerOrigin.y + 3.5), withAttributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: soft.withAlphaComponent(0.3)]) }
+        if s.length == 0, !hasMarkedText() { (T("write") as NSString).draw(at: NSPoint(x: textContainerOrigin.x + 1, y: textContainerOrigin.y + base - face.font(size).ascender), withAttributes: [.font: face.font(size), .foregroundColor: soft.withAlphaComponent(0.3)]) }
+    }
+
+    /// 螢光筆和底線畫在字的後面，像筆塗上去的
+    private func strokes(in r: NSRect, _ c: CGContext) {
+        guard let l = layoutManager, let box = textContainer, store.length > 0 else { return }; let o = textContainerOrigin, q = l.characterRange(forGlyphRange: l.glyphRange(forBoundingRect: r.offsetBy(dx: -o.x, dy: -o.y), in: box), actualGlyphRange: nil)
+        func rects(_ x: NSRange, _ f: @escaping (NSRect) -> Void) { l.enumerateEnclosingRects(forGlyphRange: l.glyphRange(forCharacterRange: x, actualCharacterRange: nil), withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: box) { b, _ in
+            var b = b; let u = l.lineFragmentUsedRect(forGlyphAt: l.glyphIndex(for: NSPoint(x: b.midX, y: b.midY), in: box), effectiveRange: nil); if b.maxX > u.maxX { b.size.width = max(0, u.maxX - b.minX) }; f(b.offsetBy(dx: o.x, dy: o.y)) } }   // 換行的地方只塗到字尾
+        let base = base, size = size
+        each(q, Rules.mark(of:)) { x, n in if n > 0 { c.setFillColor(Pen.marks[n - 1].withAlphaComponent(dark ? 0.5 : 0.72).cgColor); rects(x) { b in c.addPath(CGPath(roundedRect: CGRect(x: b.minX - 1.5, y: b.minY + base - size * 0.96, width: b.width + 3, height: size * 1.22), cornerWidth: 3.5, cornerHeight: 3.5, transform: nil)); c.fillPath() } } }
+        each(q, Rules.under(of:)) { x, n in if n > 0 { c.setStrokeColor(Pen.unders[n - 1].cgColor); c.setLineWidth(size / 7); c.setLineCap(.round); rects(x) { b in let y = b.minY + base + size * 0.27; c.move(to: CGPoint(x: b.minX + 1, y: y)); c.addLine(to: CGPoint(x: max(b.minX + 1, b.maxX - 1), y: y)); c.strokePath() } } }
+    }
+
+    // MARK: 粗、斜、螢光筆、底線
+
+    enum Look { case bold, slant, mark(Int), under(Int) }
+    /// 選到的字共同的樣子；沒選字就是接下來要打的樣子
+    var worn: Int {
+        let r = selectedRange(); guard r.length > 0 else { return pen }; var all: Int?
+        let t = s; each(r, { $0 }) { q, k in
+            guard (q.location..<NSMaxRange(q)).contains(where: { t.character(at: $0) != 10 && Rules.mark(t, $0) == nil }) else { return }
+            guard let a = all else { all = k; return }; all = a & k & 3 | (Rules.mark(of: a) == Rules.mark(of: k) ? a & 28 : 0) | (Rules.under(of: a) == Rules.under(of: k) ? a & 224 : 0)
+        }
+        return all ?? 0
+    }
+    /// 已經是這樣就拿掉。沒選字的話，從下一個字開始
+    func wear(_ w: Look) {
+        guard !hasMarkedText() else { return }; let now = worn, f: (Int) -> Int
+        switch w {
+        case .bold: f = { now & Rules.bold == 0 ? $0 | Rules.bold : $0 & ~Rules.bold }
+        case .slant: f = { now & Rules.slant == 0 ? $0 | Rules.slant : $0 & ~Rules.slant }
+        case .mark(let n): f = { Rules.marked($0, Rules.mark(of: now) == n ? 0 : n) }; Prefs.d.set(n, forKey: "mark")
+        case .under(let n): f = { Rules.undered($0, Rules.under(of: now) == n ? 0 : n) }; Prefs.d.set(n, forKey: "under")
+        }
+        let r = selectedRange(); guard r.length > 0 else { pen = f(pen); dip(); return }
+        breakUndoCoalescing(); guard shouldChangeText(in: r, replacementString: nil) else { return }; own = true; defer { own = false }
+        store.beginEditing(); each(r, { $0 }) { store.addAttribute(.look, value: f($1), range: $0) }; style(r); store.endEditing(); didChangeText(); breakUndoCoalescing(); pen = f(pen); dip()
+    }
+    @objc func toggleBold(_ x: Any?) { wear(.bold) }
+    @objc func toggleSlant(_ x: Any?) { wear(.slant) }
+    /// 快速鍵用上次的顏色；已經有別的顏色就拿掉
+    @objc func toggleMark(_ x: Any?) { let n = Rules.mark(of: worn); wear(.mark(n > 0 ? n : min(4, max(1, Prefs.d.integer(forKey: "mark"))))) }
+    @objc func toggleUnder(_ x: Any?) { let n = Rules.under(of: worn); wear(.under(n > 0 ? n : min(4, max(1, Prefs.d.integer(forKey: "under"))))) }
+    func textViewDidChangeSelection(_ n: Notification) {
+        let r = selectedRange(), t = s; if !hasMarkedText() { let i = r.length > 0 ? r.location : r.location > 0 && t.character(at: r.location - 1) != 10 && Rules.mark(t, r.location - 1) == nil ? r.location - 1 : r.location; pen = i < t.length ? store.attribute(.look, at: i, effectiveRange: nil) as? Int ?? 0 : 0; dip() }
+        if r.length == 0 { Pens.hide() } else { Pens.refresh() }
     }
 
     // MARK: 打字
@@ -103,7 +162,8 @@ private final class Grid: NSLayoutManager {
     private func put(_ c: Rules.Change) {
         own = true; defer { own = false }
         guard shouldChangeText(in: c.range, replacementString: c.with) else { return }
-        store.replaceCharacters(in: c.range, with: c.with); didChangeText(); setSelectedRange(c.caret); needsDisplay = true
+        let old = s.substring(with: c.range), was = Array(looks[c.range.location..<NSMaxRange(c.range)]), new = NSMutableAttributedString(string: c.with); for (i, k) in Rules.carry(old, was, c.with, pen).enumerated() where k != 0 { new.addAttribute(.look, value: k, range: NSRange(location: i, length: 1)) }
+        store.replaceCharacters(in: c.range, with: new); didChangeText(); setSelectedRange(c.caret); needsDisplay = true
     }
     override func insertNewline(_ x: Any?) { put(Rules.enter(s, selectedRange())); scrollRangeToVisible(selectedRange()) }
     override func insertLineBreak(_ x: Any?) { put(Rules.enter(s, selectedRange(), plain: true)); scrollRangeToVisible(selectedRange()) }
@@ -112,7 +172,7 @@ private final class Grid: NSLayoutManager {
     override func moveBackward(_ x: Any?) { goingLeft = true; super.moveBackward(x); goingLeft = false }
     override func cancelOperation(_ x: Any?) { leave() }
     override func complete(_ x: Any?) { leave() }
-    override func didChangeText() { super.didChangeText(); needsDisplay = true; changed() }
+    override func didChangeText() { super.didChangeText(); needsDisplay = true; if selectedRange().length == 0 { Pens.hide() }; changed() }
 
     @objc func toggleList(_ x: Any?) { window?.makeFirstResponder(self); put(Rules.list(s, selectedRange())); breakUndoCoalescing() }
     @objc func toggleTick(_ x: Any?) { tick(selectedRange().location) }
@@ -120,10 +180,19 @@ private final class Grid: NSLayoutManager {
         guard let c = Rules.tick(s, i) else { return }; let old = selectedRange(); breakUndoCoalescing(); put(c); setSelectedRange(old); breakUndoCoalescing(); ticked(c.with == "☑")
     }
     private func ring(at e: NSEvent) -> Int? { let p = convert(e.locationInWindow, from: nil); return rings(in: visibleRect).first { $0.1.insetBy(dx: -5, dy: -5.5).contains(p) }?.0 }
-    override func mouseDown(with e: NSEvent) { if let i = ring(at: e) { tick(i) } else { super.mouseDown(with: e) } }
+    override func mouseDown(with e: NSEvent) { Pens.hide(); if let i = ring(at: e) { tick(i) } else { super.mouseDown(with: e); if selectedRange().length > 0, !hasMarkedText() { Pens.show(self) } } }   // 用滑鼠選好字，筆就在旁邊
     override func mouseMoved(with e: NSEvent) { if ring(at: e) != nil { NSCursor.pointingHand.set() } else { super.mouseMoved(with: e) } }
     override func cursorUpdate(with e: NSEvent) { if ring(at: e) != nil { NSCursor.pointingHand.set() } else { super.cursorUpdate(with: e) } }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+    override func scrollWheel(with e: NSEvent) { Pens.hide(); super.scrollWheel(with: e) }
+    override func resignFirstResponder() -> Bool { Pens.hide(); return super.resignFirstResponder() }
+    /// 系統的右鍵選單裡，換字體那幾項用不到
+    override func menu(for e: NSEvent) -> NSMenu? {
+        let m = super.menu(for: e), no = [#selector(NSFontManager.orderFrontFontPanel(_:)), #selector(NSTextView.changeLayoutOrientation(_:))]
+        for i in m?.items ?? [] where i.submenu?.items.contains(where: { $0.action.map(no.contains) ?? false }) == true { m!.removeItem(i) }; return m
+    }
+    /// 別的 App 拖進來、貼進來的都只收文字
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
 
     override func copy(_ x: Any?) {
         let r = selectedRange(); guard r.length > 0 else { return }

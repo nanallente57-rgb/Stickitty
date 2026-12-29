@@ -3,13 +3,13 @@ import Carbon.HIToolbox
 
 /// 有全域快速鍵的動作。rawValue 會存進設定，別改
 enum Act: String, CaseIterable, Identifiable {
-    case new, hide
+    case new, hide, line
     var id: String { rawValue }
-    @MainActor var name: String { self == .new ? T("new") : T("hideShow") }
+    @MainActor var name: String { [.new: T("new"), .hide: T("hideShow"), .line: T("lineUpBack")][self]! }
 }
 struct Key: Codable, Equatable {
     var code: UInt32, mods: UInt32   // Carbon 的鍵碼和修飾鍵
-    static let new = Key(code: UInt32(kVK_ANSI_N), mods: UInt32(controlKey | optionKey)), hide = Key(code: UInt32(kVK_ANSI_H), mods: UInt32(controlKey | optionKey))
+    static let new = Key(code: UInt32(kVK_ANSI_N), mods: UInt32(controlKey | optionKey)), hide = Key(code: UInt32(kVK_ANSI_H), mods: UInt32(controlKey | optionKey)), line = Key(code: UInt32(kVK_ANSI_L), mods: UInt32(controlKey | optionKey))
 }
 
 @MainActor final class Hotkeys {

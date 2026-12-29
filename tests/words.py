@@ -12,6 +12,6 @@ for f in glob.glob('mac/Sources/*.swift') + glob.glob('windows/*.cs'):
         used |= set(re.findall(r'\bT\("([\w.]+)"', l)) | set(re.findall(r'/\*T\*/ ?"([\w.]+)"', l)); code = re.sub(r'(^|\s)//.*', '', l)
         for s in re.findall(r'"((?:[^"\\]|\\.)*)"', code):
             if re.search('[一-龥ぁ-ん]', s) and '不翻' not in l: bad.append(f'{f}:{n} 寫死的字：{s}')
-used |= {k for k in W if k.startswith('cat.')}
+used |= {k for k in W if k.startswith(('cat.', 'font.'))}
 bad += [f'表裡沒有：{k}' for k in used - set(W) if not k.endswith('.')] + [f'沒用到：{k}' for k in set(W) - used]
 print('\n'.join(bad) or f'文字表 {len(W)} 條，四種語言都對得上'); sys.exit(bool(bad))

@@ -19,6 +19,13 @@ import SwiftUI
             }
             save(shot(s.contentView!), l.rawValue + "-note"); s.discard(); Toast.hide(); Store.erase(n)
         }
+        // 每種字體、大小、筆
+        for l in [Lang.tw, .ja] { Prefs.d.set(l.rawValue, forKey: "lang"); App.shared.speak(); for (i, f) in Face.allCases.enumerated() {
+            let n = Note(); n.cat = Cat.allCases[i % 6]; n.text = "這週要做的事\n☑幫貓買罐頭\n☐约兽医看牙 12:30\n粗的字、斜的字 Cat food\nねこのごはん ㄅㄆ\n這一段比較長，螢光筆跨過好幾行也要塗得剛剛好才行"; n.w = 250; n.h = 260; n.lines = i % 2 == 0; n.look = i == 4 ? .fur : .card; n.font = f.rawValue; if i == 4 { n.cat = .black }
+            n.styles = [("這週", "mark-yellow"), ("看牙", "line-red"), ("粗的字", "bold"), ("斜的字", "italic"), ("Cat food", "bold italic mark-blue line-orange"), ("罐頭", "mark-pink"), ("ごはん", "line-blue"), ("比較長，螢光筆跨過好幾行也要塗", "mark-green")].map { let r = (n.text as NSString).range(of: $0.0); return .init(at: r.location, len: r.length, look: $0.1) }
+            let s = Sheet.show(n, front: false); save(shot(s.contentView!), l.rawValue + "-face-\(i)"); if i < 2 { s.type(size: i == 0 ? 21 : 12); save(shot(s.contentView!), "size-\(i)") }
+            if i == 0 { let p = s.view.page; p.setSelectedRange(NSRange(location: 0, length: 2)); Pens.show(p); save(shot(Pens.w!.contentView!), "pens"); Pens.hide() }; s.discard(); Toast.hide(); Store.erase(n)
+        } }
         Prefs.d.removeObject(forKey: "lang"); App.shared.speak(); print("圖在 \(out.path)")
     }
 
