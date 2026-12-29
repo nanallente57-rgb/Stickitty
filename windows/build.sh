@@ -16,5 +16,6 @@ case ${1:-} in
   rules) csc -out:build/rules.exe Rules.cs ../tests/CheckRules.cs; wine build/rules.exe ../shared/cases.json;;
   try) csc -target:winexe "-out:$(w $3)" "$(w $2)";;
   *) S=(*.cs); [[ -n ${SELFTEST:-} ]] && S+=(../tests/SelfTest.cs)
-     csc -target:winexe -optimize -out:build/Stickitty${SELFTEST:+Test}.exe ${SELFTEST:+-define:SELFTEST} -win32icon:../icon/Stickitty.ico -win32manifest:app.manifest -resource:../shared/cats.json,cats.json -resource:../shared/words.json,words.json -resource:../icon/Stickitty.ico,icon.ico $S && ls -la build/Stickitty${SELFTEST:+Test}.exe;;
+     [[ build/fonts.resources -nt fonts/Pack.cs ]] || { csc -out:build/pack.exe fonts/Pack.cs; wine build/pack.exe fonts build/fonts.resources; }
+     csc -target:winexe -optimize -out:build/Stickitty${SELFTEST:+Test}.exe ${SELFTEST:+-define:SELFTEST} -win32icon:../icon/Stickitty.ico -win32manifest:app.manifest -resource:../shared/cats.json,cats.json -resource:../shared/words.json,words.json -resource:../icon/Stickitty.ico,icon.ico -resource:build/fonts.resources,Stickitty${SELFTEST:+Test}.g.resources $S && ls -la build/Stickitty${SELFTEST:+Test}.exe;;
 esac

@@ -79,6 +79,13 @@ static class SelfTest {
         // 大小、字體
         await key(Key.OemPlus, ctrl); Ok("Ctrl+加號放大", a.Note.Size == 16 && p.Row == 29 && Pieces(p).Last().FontSize == 16, a.Note.Size + " " + Pieces(p).Last().FontSize); await key(Key.OemMinus, ctrl); await key(Key.OemMinus, ctrl); Ok("Ctrl+減號縮小", a.Note.Size == 12); await key(Key.D0, ctrl); Ok("Ctrl+0 回到原本", a.Note.Size == 14 && p.Row == 26);
         foreach (string f in Faces.Here) a.Type_(f); await Wait(); Ok("換字體不動樣子", a.Note.Font == Faces.Here.Last() && p.FontFamily == Faces.Of(a.Note.Font) && Runs(a).StartsWith("1 2 mark-green line-orange"), a.Note.Font); Say("   這台電腦、這個語言有的字體：" + string.Join("、", Faces.Here.Select(Faces.Name)));
+        // 附在程式裡的字體：每種語言該有的都要有，而且真的有那些字
+        string was = Prefs.Get("lang", ""); var want = new[] { new[] { "zh-Hant", "round 貓ㄅ龜，", "pencil 貓ㄅ龜，" }, new[] { "zh-Hans", "doll 猫龟，" }, new[] { "en", "round Cat" }, new[] { "ja", "round 猫ねコ", "pencil 猫ねコ" } };
+        foreach (var w in want) {
+            Prefs.Set("lang", w[0]); Words.Refresh(); foreach (string x in w.Skip(1)) { var q = x.Split(' '); GlyphTypeface g; bool got = Faces.Here.Contains(q[0]) && new Typeface(Faces.Of(q[0]), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal).TryGetGlyphTypeface(out g) && q[1].All(c => g.CharacterToGlyphMap.ContainsKey(c)); Ok(w[0] + " 有「" + q[0] + "」這種字體", got); }
+            if (w[0].StartsWith("zh")) Ok(w[0] + " 只列得出不缺字的", Faces.Here.Count == w.Length, string.Join(" ", Faces.Here));
+        }
+        Prefs.Set("lang", was); Words.Refresh();
         a.Discard(); Store.Erase(a.Note); Toast.Hide_();
     }
     static string Say(Team q) { return q == null ? "-" : string.Concat(q.Cats.Select(s => s.Note.Text.Substring(s.Note.Text.Length - 1))) + (q.Way == "row" ? "橫" : "直"); }

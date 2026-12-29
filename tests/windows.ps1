@@ -40,7 +40,7 @@ $notes = "$env:APPDATA\Stickitty\Notes"; function Notes { Start-Sleep -Milliseco
 function Texts { Start-Sleep -Milliseconds 900; @(Get-ChildItem $notes -Filter *.json -ErrorAction Ignore | ForEach-Object { (Get-Content $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json).text }) }
 $app = "$env:TEMP\下載 測試\Stickitty.exe"; New-Item (Split-Path $app) -ItemType Directory -Force | Out-Null; Copy-Item "$src\build\Stickitty.exe" $app   # 路徑有中文和空格
 $p = Start-Process $app -PassThru; Start-Sleep 7; Shot '1-第一次打開'; $w = [U]::Windows($p.Id); $w | ForEach-Object { Say "   視窗 $_" }
-Ok '第一次打開，便簽有出來' (-not $p.HasExited -and $w.Count -ge 1 -and (Texts).Count -eq 1) "結束了：$($p.HasExited)"
+$p.Refresh(); if (-not $p.HasExited) { Say "   記憶體 $([int]($p.PrivateMemorySize64 / 1MB)) MB，檔案 $([math]::Round((Get-Item $app).Length / 1MB, 1)) MB" }; Ok '第一次打開，便簽有出來' (-not $p.HasExited -and $w.Count -ge 1 -and (Texts).Count -eq 1) "結束了：$($p.HasExited)"
 if (-not $p.HasExited) {
     $q = $w[0].Split(','); $x = [int]$q[0]; $y = [int]$q[1]; $wd = [int]$q[2]; $h = [int]$q[3]
     [U]::Click($x + $wd / 2, $y + $h - 45, $false); [Windows.Forms.SendKeys]::SendWait('^{END}'); [Windows.Forms.SendKeys]::SendWait('{ENTER}hello'); Shot '2-點進去打字'; Ok '點進去打字，有存檔' ([bool]((Texts) -match 'hello'))
