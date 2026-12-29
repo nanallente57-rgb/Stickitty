@@ -10,9 +10,9 @@ You'll find me in the top left corner of every note. You can type in it, make to
 
 I don't go online. What you write stays on your computer.
 
-![An orange cat note: three to-dos are typed, two are checked, the note collapses to the cat's head and opens again, and then the other five cats appear](docs/images/en/demo.gif)
+https://github.com/user-attachments/assets/90389123-c642-465b-95d8-da612eb4753d
 
-<sub>Taken with the Mac version. The notes are real; the desktop behind them, the pointer and the photos are drawn.</sub>
+<sub>48 seconds, with music. Click the speaker to turn on the sound. The video and the pictures below show the Mac version. The notes are real; the desktop behind them, the pointer and the photos are drawn.</sub>
 
 The Mac version requires macOS 26 or later and Apple silicon, and is a 0.8 MB download. The Windows version requires Windows 10 (1903 or later) or 11, and is a single 15 MB file. Both are free.
 
@@ -33,6 +33,8 @@ Download `Stickitty.exe` from the [latest release](../../releases/latest), put i
 Press ⌃⌥N (Ctrl+Alt+N on Windows) and a note appears next to the pointer, ready for typing. It is saved as you type. The cat head at the top right of a note also adds one, right beside it.
 
 The list button at the top right turns the line into a to-do. Return starts the next one, and clicking the circle checks it off. Finished ones fade and get crossed out, the cat winks, and the top right corner shows how many are left.
+
+![An orange cat note: three to-dos are typed, two are checked, the note collapses to the cat's head and opens again, and then the other five cats appear](docs/images/en/demo.gif)
 
 To leave a few lines blank, click the line you want and type there.
 
