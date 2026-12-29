@@ -31,7 +31,7 @@ While working on a Mac, `zsh windows/build.sh` makes a quick build with the C# c
 
 - `zsh tests/run.sh`: the Mac app. It needs the keyboard, so it waits until you have not typed for 8 seconds, and starts over if you do.
 - `zsh tests/run.sh ime`: typing with the real Pinyin input method, which is switched on for a few seconds.
-- `zsh tests/windows.sh`: the Windows app, in the CrossOver bottle, without showing anything. Add `show` to save pictures of every language to `windows/build/看`. The bottle cannot show crossed-out text, and has no Chinese or Japanese input method.
+- `zsh tests/windows.sh`: the Windows app, in the CrossOver bottle, without showing anything, together with a few thousand saves to see that nothing keeps growing. Add `show` to save pictures of every language to `windows/build/看`. The bottle cannot show crossed-out text, and has no Chinese or Japanese input method.
 - `tests/windows.ps1`: the Windows app on real Windows. It uses the mouse and the keyboard and clears the notes, so it only runs on GitHub's machines.
 
 ## The pictures in the README
@@ -52,8 +52,8 @@ The frames are saved in `~/Library/Containers/app.stickitty.Stickitty.test/Data/
 
 | | |
 |---|---|
-| `mac/Sources` | Swift. `Sheet` is a note, `Page` the text in it, `Options` its menu, `StatusPanel` the panel in the menu bar, `Rules` the to-dos, `Store` the files, `Cat` the cats |
-| `windows` | C#, with the same names. `Flyout` has the menus and the panel, `Native` whatever has to be asked of Windows directly |
-| `shared` | The 42 rule cases, the shapes of the cats, the words, the note format |
+| `mac/Sources` | Swift. `Sheet` is a note, `Page` the text in it, `Pens` the bar for bold and highlighters, `Fonts` the fonts, `Lines` the rows of cat heads, `Options` its menu, `StatusPanel` the panel in the menu bar, `Rules` the to-dos, styles, sizes and snapping, `Store` the files, `Cat` the cats |
+| `windows` | C#, with the same names, except that `Teams` is `Lines` and `Faces` is `Fonts`. `Flyout` has the menus and the panel, `Native` whatever has to be asked of Windows directly |
+| `shared` | The 71 rule cases, the shapes of the cats, the words, the note format |
 | `icon` | The icon. `zsh icon/make.sh` draws it and makes both formats |
 | `tests` | Tests, and the code that makes the README pictures |

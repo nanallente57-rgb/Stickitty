@@ -49,7 +49,7 @@ if (-not $p.HasExited) {
     [Windows.Forms.SendKeys]::SendWait('^b'); Ok 'Ctrl+B 變粗' ([bool]((Notes)[0].styles.as -match 'bold'))
     if ($pens.Count) { $q = $pens[0].Split(','); [U]::Click([int]$q[0] + 9 + 5 + 46 + 9 + 11, [int]$q[1] + [int]$q[3] / 2, $false); Shot '2-畫上去'; Ok '點黃色那枝，畫上螢光筆' ([bool]((Notes)[0].styles.as -match 'bold mark-yellow')) ((Notes)[0].styles | ConvertTo-Json -Compress) }
     [Windows.Forms.SendKeys]::SendWait('^{END}'); [Windows.Forms.SendKeys]::SendWait('^z'); [Windows.Forms.SendKeys]::SendWait('^y'); [Windows.Forms.SendKeys]::SendWait('^{END}')
-    [Windows.Forms.SendKeys]::SendWait('^%n'); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('second{ENTER}line'); Shot '3-快速鍵新增'; Ok 'Ctrl+Alt+N 新增一張，直接可以打字' ((Texts).Count -eq 2 -and [bool]((Texts) -match "second\nline")) ((Texts) -join ' | ')
+    [U]::SetCursorPos(700, 650) | Out-Null; Start-Sleep -Milliseconds 300; [Windows.Forms.SendKeys]::SendWait('^%n'); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('second{ENTER}line'); Shot '3-快速鍵新增'; Ok 'Ctrl+Alt+N 新增一張，直接可以打字' ((Texts).Count -eq 2 -and [bool]((Texts) -match "second\nline")) ((Texts) -join ' | ')
     [U]::Click($x + $wd / 2, $y + $h - 45, $true); Start-Sleep 1; Shot '4-右鍵選單'; $n = [U]::Windows($p.Id).Count; Ok '右鍵選單有出來' ($n -ge 3) "$n 個視窗"; [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
     [U]::Click($x + 18 + 22, $y + 18 + 24, $false); Start-Sleep 1; Shot '5-點貓頭收起來'; $s = @(Get-ChildItem $notes -Filter *.json | ForEach-Object { (Get-Content $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json).folded }); Ok '點貓頭收起來' ($s -contains $true)
     # 貓頭排隊：都收起來，拖到旁邊、整隊拖走、按 Shift 帶走一隻

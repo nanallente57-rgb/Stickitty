@@ -251,7 +251,7 @@ class Under : FrameworkElement {
             int n = mark ? Rules.MarkOf(l[i]) : Rules.UnderOf(l[i]), e = i + 1; while (e < l.Length && (mark ? Rules.MarkOf(l[e]) : Rules.UnderOf(l[e])) == n) e++;
             if (n > 0) foreach (var b in page.Boxes(i, e - i)) {
                 if (b.Bottom < 0 || b.Top > h) continue; double y = b.Top + (b.Height - page.Row) / 2 + low;
-                if (mark) { var c = Pens.Marks[n - 1]; c.A = (byte)(dark ? 128 : 184); dc.DrawRoundedRectangle(new SolidColorBrush(c), null, new Rect(b.X - 1.5, y - big * .96, b.Width + 3, big * 1.22), 3.5, 3.5); }
+                if (mark) { var c = Pens.Marks[n - 1]; c.A = (byte)(dark ? 128 : 184); dc.DrawRoundedRectangle(new SolidColorBrush(c), null, new Rect(b.X - 1.5, y - big * 1.04, b.Width + 3, big * 1.24), 3.5, 3.5); }
                 else dc.DrawLine(Shape.Line(new SolidColorBrush(Pens.Unders[n - 1]), big / 7), new Point(b.X + 1, y + big * .27), new Point(Math.Max(b.X + 1, b.Right - 1), y + big * .27));
             }
             i = e;
