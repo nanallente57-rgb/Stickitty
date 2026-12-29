@@ -21,7 +21,7 @@ import SwiftUI
                 Cats(on: cat) { cat = $0; sheet.wear($0) }
                 if !sheet.note.folded { Papers(sheet: sheet, cat: cat, look: sheet.note.look, lines: sheet.note.lines) }
                 if !sheet.note.folded { Faces(cat: cat, on: sheet.note.face) { sheet.type($0) }.padding(.vertical, 4); HStack(spacing: 8) { Text(T("size")).font(.system(size: 13)).fixedSize(); Spacer(minLength: 0); Sizes(cat: cat, on: sheet.note.size) { sheet.type(size: $0) } }.padding(.horizontal, 14).padding(.vertical, 2) }
-                HStack(spacing: 8) { Text(T("opacity")).font(.system(size: 13)); Trail(sheet: sheet, cat: cat).frame(height: 28) }.padding(.horizontal, 14).padding(.vertical, 2)
+                HStack(spacing: 8) { Text(T("opacity")).font(.system(size: 13)); Trail(sheet: sheet, cat: cat).frame(height: LongCat.high) }.padding(.horizontal, 14).padding(.vertical, 2)
             }
         }
     }
@@ -110,16 +110,17 @@ struct Ways: View {
         } }
     }
 }
-/// 調透明度：抓著貓頭往右拉，貓就變長。牠佔整條的幾成，便簽就有幾成清楚；普通長度的貓剛好是 20％
+/// 調透明度：抓著尾巴往右拉，貓就變長，頭留在左邊。牠佔整條的幾成，便簽就有幾成清楚；普通長度的貓剛好是 20％
 final class LongCat: NSView {
-    static let least = 0.2
+    static let least = 0.2, high: CGFloat = 33
     private(set) var value: Double; var cat: Cat { didSet { needsDisplay = true } }
-    private let change: (Double) -> Void; private var shown: Double, pulling = false, tick: Timer?
-    init(_ v: Double, _ c: Cat, _ f: @escaping (Double) -> Void) { value = v; shown = v; cat = c; change = f; super.init(frame: CGRect(x: 0, y: 0, width: 176, height: 28)); setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel(T("opacity")); speak() }
+    private let change: (Double) -> Void; private var shown: Double, tick: Timer?
+    init(_ v: Double, _ c: Cat, _ f: @escaping (Double) -> Void) { value = v; shown = v; cat = c; change = f; super.init(frame: CGRect(x: 0, y: 0, width: 176, height: Self.high)); setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel(T("opacity")); speak() }
     required init?(coder: NSCoder) { nil }
     private func speak() { setAccessibilityValue("\(Int((value * 100).rounded()))%") }
     override func draw(_ r: NSRect) {
-        guard let c = NSGraphicsContext.current?.cgContext else { return }; NSColor.labelColor.withAlphaComponent(0.1).setFill(); NSBezierPath(roundedRect: NSRect(x: 4, y: 9.5, width: bounds.width - 6, height: 4), xRadius: 2, yRadius: 2).fill(); Shape.long(c, cat, bounds.width * shown, wink: pulling)
+        guard let c = NSGraphicsContext.current?.cgContext else { return }; NSColor.labelColor.withAlphaComponent(0.12).setFill(); NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: bounds.width, height: 2), xRadius: 1, yRadius: 1).fill()
+        c.translateBy(x: 0, y: 2); c.setFillColor(cat.collar); c.addPath(Shape.long(bounds.width * shown)); c.fillPath(using: .evenOdd)
     }
     /// glide：點在遠處時慢慢長過去
     func set(_ v: Double, glide: Bool = false) {
@@ -128,10 +129,10 @@ final class LongCat: NSView {
         let from = shown, start = CACurrentMediaTime(), t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in MainActor.assumeIsolated { guard let self else { return t.invalidate() }; let u = min(1, (CACurrentMediaTime() - start) / 0.22); self.shown = from + (self.value - from) * (1 - pow(1 - u, 3)); self.needsDisplay = true; if u == 1 { t.invalidate() } } }; RunLoop.main.add(t, forMode: .common); tick = t
     }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
-    /// 抓住貓頭就跟著手走；點別的地方，貓頭會過來
+    /// 抓住尾巴就跟著手走；點別的地方，尾巴會過去
     override func mouseDown(with e: NSEvent) {
-        let w = bounds.width, x = convert(e.locationInWindow, from: nil).x, l = w * value, head = (l - 27...l + 4).contains(x), hold = head ? l - x : 12; pulling = true; needsDisplay = true; if !head { set((x + hold) / w, glide: true) }
-        while let n = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) { let y = convert(n.locationInWindow, from: nil).x; if n.type == .leftMouseDragged { set((y + hold) / w) } else { break } }; pulling = false; needsDisplay = true
+        let w = bounds.width, x = convert(e.locationInWindow, from: nil).x, l = w * value, tail = (l - 18...l + 6).contains(x), hold = tail ? l - x : 4; if !tail { set((x + hold) / w, glide: true) }
+        while let n = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) { let y = convert(n.locationInWindow, from: nil).x; if n.type == .leftMouseDragged { set((y + hold) / w) } else { break } }
     }
     override func accessibilityPerformIncrement() -> Bool { set(value + 0.05); return true }
     override func accessibilityPerformDecrement() -> Bool { set(value - 0.05); return true }

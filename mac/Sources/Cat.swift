@@ -91,23 +91,24 @@ enum Shape {
         CATransaction.commit()
     }
 
-    /// 長長的貓，從 0 拉到 l，腳踩在 1.5。身體有多長就是多清楚
-    static func long(_ c: CGContext, _ cat: Cat, _ l: CGFloat, wink: Bool = false) {
-        let line = cat == .black ? CGColor(gray: 1, alpha: 0.16) : CGColor(gray: 0, alpha: 0.28), dark = cat == .siamese ? cat.mark : cat.paper
-        func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> CGPath { CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerWidth: r, cornerHeight: r, transform: nil) }
-        func put(_ p: CGPath, _ f: CGColor) { c.addPath(p); c.setStrokeColor(line); c.setLineWidth(1.2); c.strokePath(); c.addPath(p); c.setFillColor(f); c.fillPath() }
-        let t = CGMutablePath(); t.move(to: CGPoint(x: 7, y: 11)); t.addCurve(to: CGPoint(x: 3.2, y: 21.5), control1: CGPoint(x: 1.5, y: 12), control2: CGPoint(x: 1, y: 17)); put(t.copy(strokingWithWidth: 3.4, lineCap: .round, lineJoin: .round, miterLimit: 1), dark)
-        for x in [6.2, 11, l - 17, l - 12.2] { put(bar(x, 1.5, 3.8, 8, 1.9), dark) }; let body = bar(4.5, 5, l - 14.5, 11.5, 5.7); put(body, cat.paper)
-        c.saveGState(); c.addPath(body); c.clip(); c.setLineCap(.round)
-        if cat == .orange || cat == .grey { c.setStrokeColor(cat.mark); c.setLineWidth(1.9); for x in stride(from: CGFloat(10), to: l - 12, by: 5) { c.move(to: CGPoint(x: x, y: 17)); c.addLine(to: CGPoint(x: x, y: 12.6)) }; c.strokePath() }
-        if cat == .calico { for (i, x) in stride(from: CGFloat(8), to: l, by: 17).enumerated() { c.setFillColor(i % 2 == 0 ? cat.mark : CGColor(srgbRed: 0.33, green: 0.32, blue: 0.36, alpha: 1)); c.fillEllipse(in: CGRect(x: x, y: i % 2 == 0 ? 10 : 11.5, width: 11, height: 9)) } }
-        c.restoreGState(); icon(cat, 25, wink: wink).draw(in: CGRect(x: l - 25, y: 3.2, width: 25, height: 25))
+    /// 翹著尾巴、臉轉過來的貓剪影。從背中間剪成兩半：rear 是屁股和尾巴，拉長時整個往右；front 是頭和前腳，留著不動。每三個點是一段曲線
+    static let long = (rear: "56.3,45.1 60.2,45.1 65.4,44.4 68.6,47.2 71.4,49.6 70.8,54.2 71.1,57.6 71.6,63.8 72.6,71.3 77.8,75.6 79.8,77.2 82.4,78.1 85.1,77.8 87.5,77.6 90.8,76.3 90.6,73.4 90.6,72.5 90.1,71.7 89.5,71.1 88.4,70.2 87.2,70.4 85.9,70.3 83.0,69.9 81.4,67.3 80.7,64.7 79.7,60.8 79.1,48.0 80.4,44.5 80.9,43.3 81.6,42.3 82.3,41.2 83.3,39.4 84.0,37.5 84.2,35.5 84.6,31.9 83.0,28.6 82.9,25.0 82.7,20.0 83.1,14.9 83.2,9.9 83.2,8.1 83.3,6.2 83.2,4.4 83.1,3.6 82.9,2.8 82.5,2.2 80.4,-1.0 72.9,-0.7 72.0,3.1 71.7,4.4 72.4,5.5 72.9,6.7 73.6,8.6 73.9,11.2 73.2,13.2 73.0,13.6 72.7,14.1 72.1,14.2 72.0,14.2 71.9,14.1 71.7,14.1 71.3,13.9 71.1,13.4 70.9,13.1 68.2,8.0 70.3,-0.5 61.9,0.1 60.2,0.2 58.3,0.8 57.4,2.3 56.0,4.8 58.9,6.5 59.8,8.7 60.7,10.9 61.1,13.4 61.6,15.7 62.8,21.3 63.5,24.9 56.3,24.9",
+                       front: "56.3,24.9 53.5,24.9 48.8,25.4 46.3,23.8 45.4,23.3 44.8,22.4 44.6,21.4 44.0,19.5 44.3,17.3 44.4,15.4 44.5,12.9 44.6,10.4 44.7,7.9 44.8,3.8 44.8,0.1 39.6,0.1 37.9,0.0 36.3,0.2 35.0,1.2 31.3,4.0 36.6,8.1 34.5,11.2 34.2,11.6 33.8,11.7 33.3,11.6 32.8,11.4 32.4,10.7 32.2,10.3 31.7,9.2 31.4,8.0 31.1,6.8 29.6,2.2 28.0,-0.8 22.5,0.2 20.7,0.5 18.6,1.7 18.6,3.7 18.6,5.2 19.8,6.0 20.6,7.1 21.1,7.7 21.4,8.4 21.7,9.1 23.3,12.5 24.0,16.4 25.0,20.0 25.7,22.8 27.1,26.2 27.1,29.1 27.1,30.2 26.8,31.4 26.0,32.3 24.0,34.1 19.4,32.8 16.8,32.9 11.7,33.1 6.6,35.2 3.3,39.1 0.1,42.7 -0.9,47.8 0.9,52.3 1.6,54.0 2.6,55.6 3.2,57.3 4.1,59.8 4.3,62.4 4.6,65.0 4.8,66.4 5.4,72.2 6.0,73.1 6.5,73.7 7.2,73.6 7.7,73.2 9.0,72.2 10.8,69.2 11.8,67.8 17.7,60.0 19.7,66.7 22.1,72.3 22.5,73.1 23.0,74.9 24.1,74.9 25.2,75.0 25.7,73.3 26.0,72.4 28.0,67.3 29.9,62.1 32.1,57.2 32.7,55.8 33.5,54.6 34.2,53.3 34.9,51.8 35.3,50.0 36.5,48.7 37.5,47.4 39.0,46.5 40.6,46.0 45.6,44.2 51.1,45.1 56.3,45.1",
+                       eyes: [CGRect(x: 6.3, y: 43.6, width: 4.9, height: 9.4), CGRect(x: 17.7, y: 43.6, width: 4.9, height: 9.4)])
+    /// 從 0 往右拉到 l，腳踩在 0；眼睛是空的，用 even-odd 填。貓有多長，便簽就有多清楚
+    static func long(_ l: CGFloat) -> CGPath {
+        let k: CGFloat = 0.388, more = max(0, l / k - 90.6), p = CGMutablePath(); var out = CGAffineTransform(scaleX: k, y: k)
+        for (i, z) in [long.rear, long.front].enumerated() {
+            let q = z.split(separator: " ").map { v in let n = v.split(separator: ",").map { CGFloat(Double($0)!) }; return CGPoint(x: n[0] + (i == 0 ? more : 0), y: n[1]) }
+            if i == 0 { p.move(to: q[0]) } else { p.addLine(to: q[0]) }; for j in stride(from: 1, to: q.count, by: 3) { p.addCurve(to: q[j + 2], control1: q[j], control2: q[j + 1]) }
+        }
+        p.closeSubpath(); for e in long.eyes { p.addPath(CGPath(roundedRect: e, cornerWidth: e.width / 2, cornerHeight: e.width / 2, transform: nil)) }; return p.copy(using: &out)!
     }
     /// 選單和提示裡的小貓頭
-    static func icon(_ cat: Cat, _ side: CGFloat, wink shut: Bool = false) -> NSImage {
+    static func icon(_ cat: Cat, _ side: CGFloat) -> NSImage {
         NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
             guard let c = NSGraphicsContext.current?.cgContext else { return false }
-            let k = (side - 1) / 90, o = CGPoint(x: 0.5, y: side / 2 + 8 * k), l = CALayer(), (f, eye) = face(cat, k, alone: true); if shut { wink(eye, true) }
+            let k = (side - 1) / 90, o = CGPoint(x: 0.5, y: side / 2 + 8 * k), l = CALayer(), (f, _) = face(cat, k, alone: true)
             c.addPath(head(at: o, k)); c.setFillColor(cat.paper); c.fillPath()
             if cat != .black { c.addPath(head(at: o, k)); c.setStrokeColor(CGColor(gray: 0, alpha: 0.16)); c.setLineWidth(0.6); c.strokePath() }
             f.position = o; l.addSublayer(f); l.render(in: c); return true

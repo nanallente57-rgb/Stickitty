@@ -20,7 +20,7 @@ class Cat {
     public static Cat Of(string id) { return All.FirstOrDefault(c => c.Id == id) ?? All[0]; }
     static Cat() {
         string s; using (var r = new StreamReader(typeof(Cat).Assembly.GetManifestResourceStream("cats.json"))) s = r.ReadToEnd();
-        var d = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(s); Clip = Shape.Parse((string)d["clip"]); Wink = Shape.Parse((string)d["wink"]); Head = Shape.Parse((string)d["head"]); Paw = Shape.Parse((string)d["paw"]); Pin.Read(d["pins"]);
+        var d = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(s); Clip = Shape.Parse((string)d["clip"]); var half = (Dictionary<string, object>)d["long"]; halves = new[] { "rear", "front" }.Select(n => ((string)half[n]).Split(' ').Select(Point.Parse).ToArray()).ToArray(); eyes = ((System.Collections.IEnumerable)half["eyes"]).Cast<System.Collections.IEnumerable>().Select(z => z.Cast<object>().Select(Convert.ToDouble).ToArray()).Select(z => new Rect(z[0], z[1], z[2], z[3])).ToArray(); Wink = Shape.Parse((string)d["wink"]); Head = Shape.Parse((string)d["head"]); Paw = Shape.Parse((string)d["paw"]); Pin.Read(d["pins"]);
         Func<object, Piece[]> pieces = l => ((IEnumerable)l).Cast<Dictionary<string, object>>().Select(p => new Piece { D = Shape.Parse((string)p["d"]), Eye = p.ContainsKey("eye"), Fill = p.ContainsKey("fill") ? Shape.Fill((string)p["fill"]) : null, Line = p.ContainsKey("line") ? Shape.Line(Shape.Fill((string)p["line"]), Convert.ToDouble(p["w"])) : null }).ToArray();
         All = ((IEnumerable)d["cats"]).Cast<Dictionary<string, object>>().Select(c => new Cat { Id = (string)c["id"], Name = (string)c["name"], Paper = Shape.Fill((string)c["paper"]), Words = Shape.Fill((string)c["words"]), Ink = Shape.Fill((string)c["ink"]), Collar = Shape.Fill((string)c["collar"]), Coat = pieces(c["coat"]), Face = pieces(c["face"]) }).ToArray();
     }
@@ -30,21 +30,21 @@ class Cat {
         foreach (var p in Face) if (p.Eye && wink) dc.DrawGeometry(null, Shape.Line(Ink, 1.8), Wink); else dc.DrawGeometry(p.Fill, p.Line, p.D);
         dc.Pop();
     }
-    /// 長長的貓，從 0 拉到 l，畫在 28 高的地方。身體有多長就是多清楚。尺寸和 Mac 的 Shape.long 一樣
-    public void Long(DrawingContext dc, double l, bool wink) {
-        var line = Shape.Line(Black ? Shape.Grey(1, .16) : Shape.Grey(0, .28), 1.2); var mark = Coat.Length > 0 ? Coat[0].Fill ?? Coat[0].Line.Brush : null; Brush dark = Id == "siamese" ? mark : Paper; Action<double, double, double, double, double, Brush> bar = (x, y, w, h, r, b) => { var q = new Rect(x, y, w, h); dc.DrawRoundedRectangle(null, line, q, r, r); dc.DrawRoundedRectangle(b, null, q, r, r); };
-        dc.PushTransform(new MatrixTransform(1, 0, 0, -1, 0, 28)); dc.DrawGeometry(null, Shape.Line(line.Brush, 4.6), Tail); dc.DrawGeometry(null, Shape.Line(dark, 3.4), Tail); foreach (double x in new[] { 6.2, 11, l - 17, l - 12.2 }) bar(x, 1.5, 3.8, 8, 1.9, dark);
-        double wide = l - 14.5; bar(4.5, 5, wide, 11.5, 5.7, Paper); dc.PushClip(new RectangleGeometry(new Rect(4.5, 5, wide, 11.5), 5.7, 5.7));
-        if (Id == "orange" || Id == "grey") for (double x = 10; x < l - 12; x += 5) dc.DrawLine(Shape.Line(mark, 1.9), new Point(x, 17), new Point(x, 12.6));
-        if (Id == "calico") { int i = 0; for (double x = 8; x < l; x += 17, i++) dc.DrawEllipse(Coat[i % 2].Fill, null, new Point(x + 5.5, i % 2 == 0 ? 14.5 : 16), 5.5, 4.5); } dc.Pop(); dc.Pop();
-        dc.DrawImage(Icon(25, wink), new Rect(l - 25, -.2, 25, 25));
+    static Point[][] halves; static Rect[] eyes;
+    /// 翹著尾巴的貓剪影，從 0 往右拉到 l，腳踩在 y＝foot：後半（屁股和尾巴）往右，前半（頭）不動。尺寸和 Mac 的 Shape.long 一樣
+    public void Long(DrawingContext dc, double l, double foot) {
+        const double k = .388; double more = Math.Max(0, l / k - 90.6); var g = new StreamGeometry { FillRule = FillRule.EvenOdd };
+        using (var c = g.Open()) {
+            var rear = halves[0].Select(v => new Point(v.X + more, v.Y)).ToArray(); c.BeginFigure(rear[0], true, true); c.PolyBezierTo(rear.Skip(1).ToArray(), true, true); c.LineTo(halves[1][0], true, true); c.PolyBezierTo(halves[1].Skip(1).ToArray(), true, true);
+            foreach (var e in eyes) { double r = e.Width / 2; var a = new Size(r, r); c.BeginFigure(new Point(e.Left, e.Top + r), true, true); c.ArcTo(new Point(e.Right, e.Top + r), a, 0, false, SweepDirection.Clockwise, true, true); c.LineTo(new Point(e.Right, e.Bottom - r), true, true); c.ArcTo(new Point(e.Left, e.Bottom - r), a, 0, false, SweepDirection.Clockwise, true, true); }
+        }
+        g.Freeze(); dc.PushTransform(new MatrixTransform(k, 0, 0, -k, 0, foot)); dc.DrawGeometry(Collar, null, g); dc.Pop();
     }
-    static readonly Geometry Tail = Shape.Parse("M7,11C1.5,12 1,17 3.2,21.5");
     /// 選單裡的小貓頭
-    public ImageSource Icon(double side, bool wink = false) {
+    public ImageSource Icon(double side) {
         var g = new DrawingGroup(); using (var dc = g.Open()) {
             double k = (side - 1) / 90; var o = new Point(.5, side / 2 - 8 * k); dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, side, side));
-            dc.PushTransform(new MatrixTransform(k, 0, 0, -k, o.X, o.Y)); dc.DrawGeometry(Paper, null, Head); if (!Black) dc.DrawGeometry(Shape.Grey(0, .16), null, Head.GetWidenedPathGeometry(Shape.Line(Brushes.Black, .6 / k), .02, ToleranceType.Absolute).GetOutlinedPathGeometry()); dc.Pop(); Draw(dc, o, k, true, wink);
+            dc.PushTransform(new MatrixTransform(k, 0, 0, -k, o.X, o.Y)); dc.DrawGeometry(Paper, null, Head); if (!Black) dc.DrawGeometry(Shape.Grey(0, .16), null, Head.GetWidenedPathGeometry(Shape.Line(Brushes.Black, .6 / k), .02, ToleranceType.Absolute).GetOutlinedPathGeometry()); dc.Pop(); Draw(dc, o, k, true, false);
         }
         g.Freeze(); return new DrawingImage(g);
     }

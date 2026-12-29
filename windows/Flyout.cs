@@ -113,24 +113,24 @@ static class Options {
         var d = new DockPanel { Margin = new Thickness(10, 1, 8, 1) }; d.Children.Add(new TextBlock { Text = T("opacity"), Foreground = Look.Ink, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }); d.Children.Add(new LongCat(s.Note.Alpha, s.Note.Cat, s.Fade)); return d;
     }
 }
-/// 調透明度：抓著貓頭往右拉，貓就變長。牠佔整條的幾成，便簽就有幾成清楚；普通長度的貓剛好是 20％。方向鍵也能調
+/// 調透明度：抓著尾巴往右拉，貓就變長，頭留在左邊。牠佔整條的幾成，便簽就有幾成清楚；普通長度的貓剛好是 20％。方向鍵也能調
 class LongCat : FrameworkElement {
     public const double Least = .2; public double Value { get; private set; } readonly Cat cat; readonly Action<double> change; double hold;
     static readonly DependencyProperty ShownProperty = DependencyProperty.Register("Shown", typeof(double), typeof(LongCat), new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender));
-    public LongCat(double v, Cat c, Action<double> f) { Value = v; cat = c; change = f; SetValue(ShownProperty, v); Height = 28; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, T("opacity")); }
+    public LongCat(double v, Cat c, Action<double> f) { Value = v; cat = c; change = f; SetValue(ShownProperty, v); Height = 33; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, T("opacity")); }
     /// glide：點在遠處時慢慢長過去
     public void Set(double v, bool glide = false) {
         v = Math.Round(Math.Min(1, Math.Max(Least, v > .975 ? 1 : v)), 2); if (v != Value) { Value = v; change(v); } double from = (double)GetValue(ShownProperty); BeginAnimation(ShownProperty, null); SetValue(ShownProperty, v);
         if (glide && !global::Glide.Still) BeginAnimation(ShownProperty, new System.Windows.Media.Animation.DoubleAnimation(from, v, TimeSpan.FromSeconds(.22)) { EasingFunction = new System.Windows.Media.Animation.CubicEase(), FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
     }
-    /// 抓住貓頭就跟著手走；點別的地方，貓頭會過來
-    public void Grab(double x) { double w = Math.Max(1, ActualWidth), l = w * Value; bool head = x >= l - 27 && x <= l + 4; hold = head ? l - x : 12; if (!head) Set((x + hold) / w, true); }
+    /// 抓住尾巴就跟著手走；點別的地方，尾巴會過去
+    public void Grab(double x) { double w = Math.Max(1, ActualWidth), l = w * Value; bool tail = x >= l - 18 && x <= l + 6; hold = tail ? l - x : 4; if (!tail) Set((x + hold) / w, true); }
     public void Pull(double x) { Set((x + hold) / Math.Max(1, ActualWidth)); }
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { Focus(); CaptureMouse(); Grab(at = e.GetPosition(this).X); InvalidateVisual(); e.Handled = true; } double at;
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { Focus(); CaptureMouse(); Grab(at = e.GetPosition(this).X); e.Handled = true; } double at;
     protected override void OnMouseMove(MouseEventArgs e) { double x = e.GetPosition(this).X; if (IsMouseCaptured && x != at) { at = x; Pull(x); } }
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { ReleaseMouseCapture(); } protected override void OnLostMouseCapture(MouseEventArgs e) { InvalidateVisual(); }
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { ReleaseMouseCapture(); }
     protected override void OnKeyDown(KeyEventArgs e) { if (e.Key == Key.Left || e.Key == Key.Right) { Set(Value + (e.Key == Key.Left ? -.05 : .05)); e.Handled = true; } }
-    protected override void OnRender(DrawingContext dc) { dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight)); dc.DrawRoundedRectangle(Shape.Grey(Look.Dark ? 1 : 0, .1), null, new Rect(4, 14.5, Math.Max(0, ActualWidth - 6), 4), 2, 2); cat.Long(dc, Math.Max(30, ActualWidth * (double)GetValue(ShownProperty)), IsMouseCaptured); }
+    protected override void OnRender(DrawingContext dc) { dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight)); dc.DrawRoundedRectangle(Shape.Grey(Look.Dark ? 1 : 0, .12), null, new Rect(0, 31, ActualWidth, 2), 1, 1); cat.Long(dc, ActualWidth * (double)GetValue(ShownProperty), 31); }
 }
 
 /// 收起來的貓頭旁邊的小字：這是哪一張
