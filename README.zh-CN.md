@@ -95,4 +95,4 @@ zsh mac/build.sh
 
 ---
 
-我还做了 [Caterpret](https://github.com/nanallente57-rgb/Caterpret)，它能识别公式，也能翻译屏幕上的文字。
+我还做了 [Nyanshot](https://github.com/nanallente57-rgb/Nyanshot)，是 Mac 上的截图、录屏软件，截完的图也会装进一个猫猫框。

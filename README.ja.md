@@ -95,4 +95,4 @@ Xcode Command Line Toolsが必要です。Windows版のビルド、テスト、�
 
 ---
 
-ほかに[Caterpret](https://github.com/nanallente57-rgb/Caterpret)というアプリも作っています。数式の読み取りと、画面の文字の翻訳ができます。
+ほかに[Nyanshot](https://github.com/nanallente57-rgb/Nyanshot)というアプリも作っています。Macのスクリーンショットと画面録画のアプリで、撮った画像は猫のフレームに入ります。

@@ -95,4 +95,4 @@ You need the Xcode Command Line Tools. Building the Windows version, the tests a
 
 ---
 
-I also made [Caterpret](https://github.com/nanallente57-rgb/Caterpret), which reads formulas and translates what's on your screen.
+I also made [Nyanshot](https://github.com/nanallente57-rgb/Nyanshot), a screenshot and screen recording app for the Mac. Each capture waits in the corner of the screen in a cat-shaped frame.
