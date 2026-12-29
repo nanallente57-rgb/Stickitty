@@ -4,9 +4,11 @@
 
 [English](README.md) | Traditional Chinese | [Simplified Chinese](README.zh-CN.md) | [Japanese](README.ja.md)
 
-貼在螢幕上的便簽 App，Mac 和 Windows 都有。每張便簽的左上角有一隻貓，點一下牠的頭，整張便簽會收成一顆貓頭。
+你好，我是便簽貓。Stickitty 是我住的便簽 App，Mac 和 Windows 都能用。
 
-便簽裡可以打字、列待辦、畫螢光筆、貼圖片。沒有提醒和同步，也沒有手機版。
+我待在每張便簽的左上角。你可以在便簽裡打字、列待辦、畫螢光筆、貼圖片，做完一件打個勾，我會眨一下眼。點我的頭，整張便簽就會收成一顆貓頭。
+
+我不連網路，你寫的東西都留在你的電腦裡。
 
 ![一張橘貓便簽：打三件待辦、勾掉兩件，點貓頭收成一顆頭，再點一下打開，接著換成其他五種貓](docs/images/zh-TW/demo.gif)
 

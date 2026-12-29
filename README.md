@@ -4,9 +4,11 @@
 
 English | [Traditional Chinese](README.zh-TW.md) | [Simplified Chinese](README.zh-CN.md) | [Japanese](README.ja.md)
 
-Sticky notes for the Mac and Windows desktop. Each note has a cat in the top left corner. Click its head and the whole note collapses to just the cat.
+Hi, I'm your note cat. I live in Stickitty, a sticky notes app for Mac and Windows.
 
-A note can hold text, to-dos, highlights and pictures. There are no reminders and no sync, and there is no phone version.
+You'll find me in the top left corner of every note. You can type in it, make to-do lists, highlight words and paste pictures. When you check something off, I wink. Click my head and the whole note collapses to just me.
+
+I don't go online. What you write stays on your computer.
 
 ![An orange cat note: three to-dos are typed, two are checked, the note collapses to the cat's head and opens again, and then the other five cats appear](docs/images/en/demo.gif)
 

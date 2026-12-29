@@ -4,9 +4,11 @@
 
 [English](README.md) | [Traditional Chinese](README.zh-TW.md) | Simplified Chinese | [Japanese](README.ja.md)
 
-贴在屏幕上的便签软件，Mac 和 Windows 都有。每张便签的左上角有一只猫，点一下它的头，整张便签会收成一颗猫头。
+你好，我是便签猫。Stickitty 是我住的便签软件，Mac 和 Windows 都能用。
 
-便签里可以打字、列待办、画荧光笔、贴图片。没有提醒和同步，也没有手机版。
+我待在每张便签的左上角。你可以在便签里打字、列待办、画荧光笔、贴图片，做完一件打个勾，我会眨一下眼。点我的头，整张便签就会收成一颗猫头。
+
+我不联网，你写的东西都留在你的电脑里。
 
 ![一张橘猫便签：打三件待办、勾掉两件，点猫头收成一颗头，再点一下打开，接着换成其他五种猫](docs/images/zh-CN/demo.gif)
 
