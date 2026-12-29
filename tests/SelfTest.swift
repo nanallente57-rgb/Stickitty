@@ -80,11 +80,16 @@ import Carbon.HIToolbox
             ok("收合後滑鼠一動按鈕就在，電腦忙也一樣", lost == 0, "25 次有 \(lost) 次不見")
             Sheet.mouse = { CGPoint(x: head.x - 300, y: head.y) }; a.fold(); a.fold(); await wait(0.4); ok("滑鼠不在上面就只有件數", !tools()); a.view.hover(false); Sheet.mouse = { NSEvent.mouseLocation }
         }
+        // 表情：碰到貓就換一種，移開變回來；每次都和上一種不同
+        do {
+            a.view.hover(false); let was = a.view.mood; a.view.hover(true); let on = a.view.mood; a.view.hover(true); let same = a.view.mood == on; a.view.hover(false); ok("滑鼠移上去換表情，移開變回來", was == .plain && on != .plain && same && a.view.mood == .plain, "\(was) \(on) \(a.view.mood)")
+            var m = Mood.plain, seen = Set<Mood>(), again = 0; for _ in 0..<400 { let n = Mood.other(than: m); if n == m { again += 1 }; seen.insert(n); m = n }; ok("七種表情都會出現，不連續重複", seen.count == Mood.allCases.count && again == 0, "\(seen.count) \(again)")
+        }
         // 透明度：抓著尾巴拉長、縮短，點在遠處尾巴會過去
         do {
-            var got: [Double] = []; let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 150, height: 28), styleMask: .borderless, backing: .buffered, defer: false); w.isReleasedWhenClosed = false; let v = LongCat(1, .orange) { got.append(($0 * 100).rounded() / 100) }; w.contentView = v
+            var got: [Double] = []; let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 150, height: 31), styleMask: .borderless, backing: .buffered, defer: false); w.isReleasedWhenClosed = false; let v = LongCat(1, .orange) { got.append(($0 * 100).rounded() / 100) }; w.contentView = v
             func tap(_ x: CGFloat, to y: CGFloat?) { func e(_ t: NSEvent.EventType, _ x: CGFloat) -> NSEvent { NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: 11), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }; if let y { NSApp.postEvent(e(.leftMouseDragged, y), atStart: false) }; NSApp.postEvent(e(.leftMouseUp, y ?? x), atStart: false); v.mouseDown(with: e(.leftMouseDown, x)) }
-            tap(140, to: nil); ok("按著尾巴不拉，長度不變", got.isEmpty, "\(got)"); tap(140, to: 65); ok("拉到一半", got == [0.5], "\(got)"); tap(70, to: -80); ok("縮到最短是普通的貓", got.last == 0.2, "\(got)"); tap(101, to: nil); ok("點遠一點，尾巴過去", got.last == 0.7, "\(got)"); tap(93, to: 400); ok("拉到最長是全部", got.last == 1, "\(got)")
+            tap(140, to: nil); ok("按著尾巴不拉，長度不變", got.isEmpty, "\(got)"); let m = v.mood; tap(140, to: 85); ok("拉到一半", got == [0.5], "\(got)"); ok("拉牠會換表情", v.mood != m); tap(88, to: -80); ok("縮到最短是普通的貓", got.last == 0.2, "\(got)"); tap(108, to: nil); ok("點遠一點，尾巴過去", got.last == 0.7, "\(got)"); tap(108, to: 400); ok("拉到最長是全部", got.last == 1, "\(got)")
         }
         // 語言
         ok("照系統猜語言", ["zh-Hant-TW", "zh-HK", "zh-Hans-CN", "zh-Hans-HK", "ja-JP", "en-GB", "fr-FR"].map { Lang.of($0) } == [.tw, .tw, .cn, .cn, .ja, .en, .en]); let was = Prefs.d.string(forKey: "lang")

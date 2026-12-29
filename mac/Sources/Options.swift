@@ -110,18 +110,22 @@ struct Ways: View {
         } }
     }
 }
-/// 調透明度：抓著尾巴往右拉，貓就變長，頭留在左邊。牠佔整條的幾成，便簽就有幾成清楚；普通長度的貓剛好是 20％
+/// 調透明度：抓著尾巴往右拉，貓就變長，頭留在左邊。貓越長，便簽越清楚；普通長度的貓是 20％，整條拉滿是 100％
 final class LongCat: NSView {
-    static let least = 0.2, high: CGFloat = 31
+    static let least = 0.2, high: CGFloat = 31, short: CGFloat = 62
     private(set) var value: Double; var cat: Cat { didSet { needsDisplay = true } }
     private let change: (Double) -> Void; private var shown: Double, tick: Timer?
+    private(set) var mood = Mood.roll(Mood.allCases) { didSet { needsDisplay = true } }      // 每次打開選單、每次拉牠都換一種表情
     init(_ v: Double, _ c: Cat, _ f: @escaping (Double) -> Void) { value = v; shown = v; cat = c; change = f; super.init(frame: CGRect(x: 0, y: 0, width: 176, height: Self.high)); setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel(T("opacity")); speak() }
     required init?(coder: NSCoder) { nil }
     private func speak() { setAccessibilityValue("\(Int((value * 100).rounded()))%") }
     override func draw(_ r: NSRect) {
-        guard let c = NSGraphicsContext.current?.cgContext else { return }; NSColor.labelColor.withAlphaComponent(0.12).setFill(); NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: bounds.width, height: 2), xRadius: 1, yRadius: 1).fill()
-        c.translateBy(x: 0, y: 2); c.setFillColor(cat.collar); c.addPath(Shape.long(bounds.width * shown)); c.fillPath(using: .evenOdd)
+        guard let c = NSGraphicsContext.current?.cgContext else { return }; let h = -Shape.longLow * Shape.longK; NSColor.labelColor.withAlphaComponent(0.08).setFill(); NSBezierPath(roundedRect: NSRect(x: 1, y: 1, width: bounds.width - 2, height: h), xRadius: h / 2, yRadius: h / 2).fill()
+        c.translateBy(x: 1, y: 1); Shape.long(c, cat, long(shown) - 2, mood)
     }
+    /// 透明度和貓的長度互換
+    private func long(_ v: Double) -> CGFloat { Self.short + (bounds.width - Self.short) * (v - Self.least) / (1 - Self.least) }
+    private func clear(_ l: CGFloat) -> Double { Self.least + (1 - Self.least) * (l - Self.short) / max(1, bounds.width - Self.short) }
     /// glide：點在遠處時慢慢長過去
     func set(_ v: Double, glide: Bool = false) {
         let v = (min(1, max(Self.least, v > 0.975 ? 1 : v)) * 100).rounded() / 100; if v != value { value = v; speak(); change(v) }; tick?.invalidate(); tick = nil
@@ -131,8 +135,8 @@ final class LongCat: NSView {
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     /// 抓住尾巴就跟著手走；點別的地方，尾巴會過去
     override func mouseDown(with e: NSEvent) {
-        let w = bounds.width, x = convert(e.locationInWindow, from: nil).x, l = w * value, tail = (l - 18...l + 6).contains(x), hold = tail ? l - x : 4; if !tail { set((x + hold) / w, glide: true) }
-        while let n = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) { let y = convert(n.locationInWindow, from: nil).x; if n.type == .leftMouseDragged { set((y + hold) / w) } else { break } }
+        let x = convert(e.locationInWindow, from: nil).x, l = long(value), tail = (l - 22...l + 6).contains(x), hold = tail ? l - x : 9; mood = .other(than: mood); if !tail { set(clear(x + hold), glide: true) }
+        while let n = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) { let y = convert(n.locationInWindow, from: nil).x; if n.type == .leftMouseDragged { set(clear(y + hold)) } else { break } }
     }
     override func accessibilityPerformIncrement() -> Bool { set(value + 0.05); return true }
     override func accessibilityPerformDecrement() -> Bool { set(value - 0.05); return true }

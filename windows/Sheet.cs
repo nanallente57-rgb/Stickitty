@@ -74,7 +74,8 @@ class Sheet : Window {
     void Count() { string t; int a, b; Rules.Sum(Note.Text, out t, out a, out b); label.Text = Words.Left(a, b); Title = Note.Empty ? T("note") : Note.Name; System.Windows.Automation.AutomationProperties.SetName(this, T("noteNamed", Title)); }
     /// 換成現在的語言
     public void Speak() { FontFamily = Words.Font; var w = new[] { T("delete"), T("tip.more"), T("fold"), T("copyAll.win"), T("tip.todo", "Ctrl+Shift+L") }; for (int i = 0; i < w.Length; i++) tools[i].Say(w[i]); Page.Speak(); Count(); Arrange_(); }
-    public void Hello(int after = 350, int last = 280) { After(after, () => { face.Wink(true); After(last, () => { if (!over) face.Wink(false); }); }); }
+    public Mood Mood { get { return face.Mood; } }
+    public void Hello(int after = 350, int last = 280) { After(after, () => { face.Wear(Mood.Wink); After(last, () => { if (!over) face.Wear(Mood.Plain); }); }); }
     static void After(int ms, Action f) { if (ms == 0) { f(); return; } var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) }; t.Tick += delegate { t.Stop(); f(); }; t.Start(); }
 
     // ── 選單裡的動作 ──
@@ -111,7 +112,7 @@ class Sheet : Window {
     // ── 滑鼠 ──
 
     public void Hover(bool on) {
-        if (!on && menu) return; over = on; face.Wink(on);
+        if (!on && menu) return; if (over != on) face.Wear(on ? Moods.Other(face.Mood, Moods.Touched) : Mood.Plain); over = on;
         if (Note.Folded) { if (on) { string t; int a, b; Rules.Sum(Note.Text, out t, out a, out b); string w = Words.Left(a, b); Bubble.Show_(Note.Name + (w == "" ? "" : "・" + w), this); } else Bubble.Hide_(); return; }
         foreach (var t in tools) t.Fade(on ? 1 : 0); label.BeginAnimation(OpacityProperty, null); label.Opacity = on ? 0 : 1; grip.Opacity = on ? 1 : 0; Page.Under.Bar = on; Page.Under.Later();
     }
@@ -148,9 +149,9 @@ class Sheet : Window {
     }
 
     class Face : FrameworkElement {
-        readonly Sheet s; bool wink; public Face(Sheet x) { s = x; } public void Wink(bool on) { if (wink != on) { wink = on; InvalidateVisual(); } }
+        readonly Sheet s; public Mood Mood { get; private set; } public Face(Sheet x) { s = x; } public void Wear(Mood m) { if (Mood != m) { Mood = m; InvalidateVisual(); } }
         protected override HitTestResult HitTestCore(PointHitTestParameters p) { return p.HitPoint.Y < Shape.Ear + Shape.Strip || s.Note.Folded ? base.HitTestCore(p) : null; }
-        protected override void OnRender(DrawingContext dc) { s.Note.Cat.Draw(dc, new Point(0, Shape.Ear), Shape.K, s.Note.Folded, wink); }
+        protected override void OnRender(DrawingContext dc) { s.Note.Cat.Draw(dc, new Point(0, Shape.Ear), Shape.K, s.Note.Folded, Mood); }
     }
 }
 

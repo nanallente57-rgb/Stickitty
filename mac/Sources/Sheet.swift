@@ -117,7 +117,7 @@ import AppKit
     unowned let sheet: Sheet
     let page: Page
     private let scroll = NSScrollView(), paper = CAShapeLayer(), box = CALayer(), grip = CAShapeLayer(), label = NSTextField(labelWithString: "")
-    private var face: CALayer?, eye: CAShapeLayer?, tools: [Tool] = [], over = false, busy = false
+    private var face: CALayer?, eyes: CALayer?, tools: [Tool] = [], over = false, busy = false
     private var note: Note { sheet.note }
 
     init(_ s: Sheet) {
@@ -143,7 +143,7 @@ import AppKit
     func dress() {
         let c = note.cat, fur = note.look == .fur, w = NSColor(cgColor: c.words)!
         CATransaction.begin(); CATransaction.setDisableActions(true); face?.removeFromSuperlayer(); paper.fillColor = c.paper; box.isHidden = fur || note.folded
-        let (f, e) = Shape.face(c, Shape.k, alone: note.folded); f.zPosition = 2; layer!.addSublayer(f); face = f; eye = e; grip.strokeColor = (fur && c == .black) ? CGColor(gray: 1, alpha: 0.5) : CGColor(gray: 0, alpha: 0.28)
+        let (f, e) = Shape.face(c, Shape.k, alone: note.folded); f.zPosition = 2; layer!.addSublayer(f); face = f; eyes = e; if mood != .plain { Shape.wear(e, c, mood) }; grip.strokeColor = (fur && c == .black) ? CGColor(gray: 1, alpha: 0.5) : CGColor(gray: 0, alpha: 0.28)
         CATransaction.commit()
         for t in tools { t.tint(w) }; label.textColor = w; page.cat = c; page.fur = fur; page.ruled = note.lines; page.face = note.face; page.size = note.size; page.dress(); scroll.scrollerKnobStyle = fur && c == .black ? .light : .dark
         for v in [scroll, label] as [NSView] + tools { v.isHidden = note.folded }; if note.folded { page.photos.forEach { $0.sleep() } }; place()
@@ -172,8 +172,9 @@ import AppKit
     private func count() { let s = Rules.sum(note.text); label.stringValue = Words.left(s.left, s.done); let t = note.empty ? T("note") : note.name; sheet.title = t; setAccessibilityLabel(T("noteNamed", t)) }
 
     /// 眨一下眼；滑鼠在上面時一直瞇著
-    func hello(_ after: Double = 0.35) { DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in self?.wink(true); DispatchQueue.main.asyncAfter(deadline: .now() + (after == 0 ? 0.6 : 0.28)) { if self?.over == false { self?.wink(false) } } } }
-    private func wink(_ on: Bool) { if let eye { Shape.wink(eye, on) } }
+    func hello(_ after: Double = 0.35) { DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in self?.wear(.wink); DispatchQueue.main.asyncAfter(deadline: .now() + (after == 0 ? 0.6 : 0.28)) { if self?.over == false { self?.wear(.plain) } } } }
+    private(set) var mood = Mood.plain
+    private func wear(_ m: Mood) { mood = m; if let eyes { Shape.wear(eyes, note.cat, m) } }
 
     // MARK: 滑鼠
 
@@ -185,7 +186,7 @@ import AppKit
     override func mouseEntered(with e: NSEvent) { hover(true) }
     override func mouseExited(with e: NSEvent) { if note.folded { hover(false) } else { look() } }
     func hover(_ on: Bool) {
-        over = on; wink(on)
+        if on != over { wear(on ? .other(than: mood, of: Mood.touched) : .plain) }; over = on
         if note.folded { if on { let s = Rules.sum(note.text); Bubble.show([note.name, Words.left(s.left, s.done)].filter { !$0.isEmpty }.joined(separator: "・"), beside: sheet) } else { Bubble.hide() }; return }
         NSAnimationContext.runAnimationGroup { $0.duration = 0.12; for t in tools { t.animator().alphaValue = on ? 1 : 0 }; label.animator().alphaValue = on ? 0 : 1 }; grip.opacity = on ? 1 : 0
     }
