@@ -163,7 +163,9 @@ class Carry {
 /// 讓貓頭滑過去，不是跳過去：像彈簧一樣，慢慢讓開、稍微過頭再回來。都到了就停，不會一直跑
 static class Glide {
     class Trip { public Point P, B; public Vector V; public double Go, W = 17, Z = .74; public Func<double, Point?> Way; } static readonly Dictionary<Sheet, Trip> going = new Dictionary<Sheet, Trip>(); static DispatcherTimer timer; static readonly Stopwatch clock = Stopwatch.StartNew(); static double last;
-    public static double Now { get { return clock.Elapsed.TotalSeconds; } } public static bool Still { get { return !SystemParameters.ClientAreaAnimation; } }
+    public static double Now { get { return clock.Elapsed.TotalSeconds; } } public static bool Still { get { return Force ?? !SystemParameters.ClientAreaAnimation; } }
+    /// 測試用：不管系統有沒有關掉動畫
+    public static bool? Force;
     /// 半路改去別的地方，速度接著走，不會頓一下
     public static void To(Sheet s, Point b, double wait = 0) {
         Trip g; if (going.TryGetValue(s, out g)) { if (g.B != b) { g.B = b; g.Way = null; } return; } var a = s.Where; if ((a - b).Length < .5 || !s.IsVisible || Still) { s.Put(b); return; }
