@@ -90,7 +90,8 @@ import Carbon.HIToolbox
             Sheet.mouse = { CGPoint(x: head.x - 300, y: head.y) }; a.fold(); a.fold(); await wait(0.4); ok("滑鼠不在上面就只有件數", !tools()); a.view.hover(false); Sheet.mouse = { NSEvent.mouseLocation }
         }
         // 表情：每隻貓固定一種，滑鼠移上去才看得到
-        do { a.view.hover(false); let was = a.view.mood; a.view.hover(true); let on = a.view.mood; a.view.hover(false); ok("滑鼠移上去是這隻貓的表情，移開變回來", was == .plain && on == a.note.cat.mood && a.view.mood == .plain && Set(Cat.allCases.map(\.mood)).count == 6, "\(was) \(on)") }
+        do { await wait(0.4); a.view.hover(false); let was = a.view.mood;   // 先等剛剛收合的那一下眨眼過去
+            a.view.hover(true); let on = a.view.mood; a.view.hover(false); ok("滑鼠移上去是這隻貓的表情，移開變回來", was == .plain && on == a.note.cat.mood && a.view.mood == .plain && Set(Cat.allCases.map(\.mood)).count == 6, "\(was) \(on)") }
         // 花斑要照耳朵的形狀剪。畫在視窗上才會跑出去，用 PDF 畫一次也看得出來
         do {
             func spill(_ cat: Cat, _ paint: (CGContext) -> Void) -> Int {
