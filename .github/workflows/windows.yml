@@ -29,7 +29,11 @@ jobs:
           cd "$RUNNER_TEMP/out"
           git init -q && git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "${{ github.sha }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/ci/${{ matrix.os }}
+          for i in 1 2 3 4 5; do      # main 和標籤一起推的時候，兩輪會同時存，撞到就再試
+            git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/ci/${{ matrix.os }} && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
   # 推上 v 開頭的標籤時：兩台都測過了，才把測過的 exe 放進同名的發布草稿。草稿和發布都由人來
   release:
     if: startsWith(github.ref, 'refs/tags/v')
