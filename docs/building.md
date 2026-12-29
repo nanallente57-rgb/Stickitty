@@ -18,7 +18,7 @@ On Windows, in PowerShell, with Visual Studio or its Build Tools and the .NET Fr
 ./windows/build.ps1
 ```
 
-This writes `windows/build/Stickitty.exe`. The file people download is made this way, on GitHub's Windows machines, by `.github/workflows/windows.yml`. The same run tests it.
+This writes `windows/build/Stickitty.exe`. The fonts in `windows/fonts` go into the program as they are; nothing is installed on the PC. The file people download is made this way, on GitHub's Windows machines, by `.github/workflows/windows.yml`. The same run tests it.
 
 While working on a Mac, `zsh windows/build.sh` makes a quick build with the C# compiler that comes with CrossOver. Use it only for testing: the .NET files in CrossOver are arranged a little differently, so a program built with them may not start on a real PC. The first run creates a CrossOver bottle called `stickitty-test` (about 300 MB). You can delete it at any time; the next build makes a new one.
 
