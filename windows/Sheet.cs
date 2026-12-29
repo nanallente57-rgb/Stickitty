@@ -128,19 +128,19 @@ class Sheet : Window {
         if (Math.Abs(Left - x) + Math.Abs(Top - y) > 2) Keep(); else if (OnHead(p) && e.ClickCount == 1) Fold();
     }
     void Stretch(Sides s) {
-        var a = Native.Pressed(); var r = Native.Box(this); double k = r.Width / Width, lw = (LeastW + Pad * 2) * k, lh = (LeastH + Pad * 2) * k;
+        var a = Native.Cursor(); var r = Native.Box(this); double k = r.Width / Width, lw = (LeastW + Pad * 2) * k, lh = (LeastH + Pad * 2) * k;
         Drag(() => {
             var m = Native.Cursor(); var n = r; if ((s & Sides.Right) != 0) n.Width = Math.Max(lw, r.Width + m.X - a.X); if ((s & Sides.Left) != 0) { n.Width = Math.Max(lw, r.Width - m.X + a.X); n.X = r.Right - n.Width; } if ((s & Sides.Low) != 0) n.Height = Math.Max(lh, r.Height + m.Y - a.Y); Native.Place(this, n);
         }, up => Keep());
     }
     /// 拖貓頭：整隊一起走，靠近別隻就吸過去；按住 Shift 只帶走這一隻。沒拖就是點一下，打開
     void Lift(int clicks) {
-        var a = Native.Pressed(); Carry c = null; bool alone = Native.Shift; if (Team != null) Team.Raise(this);
+        var a = Native.Cursor(); Carry c = null; bool alone = Native.Shift; if (Team != null) Team.Raise(this);
         Drag(() => { var m = Native.Cursor(); double x = (m.X - a.X) / Native.Scale, y = (m.Y - a.Y) / Native.Scale; if (c == null) { if (Math.Abs(x) + Math.Abs(y) <= 3) return; c = new Carry(this, alone || Native.Shift); } c.To(x, y); }, up => { if (c != null) { c.Done(); if (IsMouseOver) Hover(true); } else if (up && clicks == 1) Fold(); });
     }
-    /// 按住拖的時候一直叫 move，放開（true）或被打斷時叫 end
+    /// 按住拖的時候一直叫 move，放開（true）或被打斷時叫 end。放開時再 move 一次：最後一段路系統不一定會說
     void Drag(Action move, Action<bool> end) {
-        bool up = false; MouseEventHandler m = delegate { move(); }, lost = null; MouseButtonEventHandler done = delegate { up = true; ReleaseMouseCapture(); }; lost = delegate { MouseMove -= m; MouseLeftButtonUp -= done; LostMouseCapture -= lost; end(up); };
+        bool up = false; MouseEventHandler m = delegate { move(); }, lost = null; MouseButtonEventHandler done = delegate { move(); up = true; ReleaseMouseCapture(); }; lost = delegate { MouseMove -= m; MouseLeftButtonUp -= done; LostMouseCapture -= lost; end(up); };
         if (!CaptureMouse()) return; MouseMove += m; MouseLeftButtonUp += done; LostMouseCapture += lost;
     }
 

@@ -54,7 +54,8 @@ if (-not $p.HasExited) {
     [U]::Click($x + 18 + 22, $y + 18 + 24, $false); Start-Sleep 1; Shot '5-點貓頭收起來'; $s = @(Get-ChildItem $notes -Filter *.json | ForEach-Object { (Get-Content $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json).folded }); Ok '點貓頭收起來' ($s -contains $true)
     # 貓頭排隊：都收起來，拖到旁邊、整隊拖走、按 Shift 帶走一隻
     $a, $b = Notes; $w2 = [U]::Windows($p.Id); [U]::Click($b.x + 22, $b.y + 24, $false); $a, $b = Notes; Ok '兩張都收起來' ($a.folded -and $b.folded)
-    [U]::Drag($a.x + 22, $a.y + 20, 500, 400, $false); [U]::Drag($b.x + 22, $b.y + 20, 500 + 49 + 7, 400 - 6, $false); Shot '5-靠過去'; $a, $b = Notes; Ok '拖到旁邊就排成一隊' ($a.line.id -and $a.line.id -eq $b.line.id -and $b.x -eq $a.x + 49 -and $b.y -eq $a.y) "$($a.x),$($a.y) $($b.x),$($b.y)"
+    $off = @(); foreach ($to in @(900, 300), @(1300, 700), @(400, 800), @(1100, 200), @(500, 400)) { [U]::Drag($a.x + 22, $a.y + 20, $to[0], $to[1], $false); $a, $null = Notes; if ($a.x -ne $to[0] - 22 -or $a.y -ne $to[1] - 20) { $off += "$($a.x),$($a.y)" } }; Ok '拖五次，每次都停在放開的地方' ($off.Count -eq 0) ($off -join ' ')
+    [U]::Drag($b.x + 22, $b.y + 20, 500 + 49 + 7, 400 - 6, $false); Shot '5-靠過去'; $a, $b = Notes; Ok '拖到旁邊就排成一隊' ($a.line.id -and $a.line.id -eq $b.line.id -and $b.x -eq $a.x + 49 -and $b.y -eq $a.y) "$($a.x),$($a.y) $($b.x),$($b.y)"
     $ox = $a.x; $oy = $a.y; [U]::Drag($b.x + 22, $b.y + 20, $b.x + 122, $b.y + 90, $false); $a, $b = Notes; Ok '拖一隻，整隊一起走' ($a.x -eq $ox + 100 -and $a.y -eq $oy + 70 -and $b.x -eq $a.x + 49) "$($a.x),$($a.y) $($b.x),$($b.y)"
     [U]::Drag($a.x + 22, $a.y + 20, $a.x + 222, $a.y + 220, $true); $a, $b = Notes; Shot '5-按 Shift 帶走'; Ok '按 Shift 只帶走一隻' (-not $a.line -and -not $b.line -and $a.x -eq $ox + 300 -and $b.x -eq $ox + 100) "$($a.x),$($a.y) $($b.x),$($b.y)"
     [Windows.Forms.SendKeys]::SendWait('^%l'); Start-Sleep 1; Shot '5-全部收好'; $a, $b = Notes; Ok 'Ctrl+Alt+L 全部排好' ($a.line.id -and $a.line.id -eq $b.line.id)

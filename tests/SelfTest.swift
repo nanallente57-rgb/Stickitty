@@ -25,10 +25,10 @@ import Carbon.HIToolbox
     }
     /// 從 a 拖到 b（視窗裡的位置）；一樣就是點一下
     static func drag(_ w: NSWindow, _ a: NSPoint, by d: CGPoint = .zero, _ f: NSEvent.ModifierFlags = []) {
-        let o = w.convertPoint(toScreen: a); var at = o; Sheet.mouse = { at }
+        let o = w.convertPoint(toScreen: a); Sheet.mouse = { o }
         func e(_ t: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: t, location: a, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
         if d != .zero { for _ in 0..<2 { NSApp.postEvent(e(.leftMouseDragged), atStart: false) } }; NSApp.postEvent(e(.leftMouseUp), atStart: false)
-        let down = e(.leftMouseDown); at = o; Sheet.mouse = { let r = at; at = CGPoint(x: o.x + d.x, y: o.y + d.y); return r }; w.sendEvent(down); Sheet.mouse = { NSEvent.mouseLocation }
+        let down = e(.leftMouseDown); Sheet.mouse = { CGPoint(x: o.x + d.x, y: o.y + d.y) }; w.sendEvent(down); Sheet.mouse = { NSEvent.mouseLocation }
     }
     static func ring(_ p: Page, line: Int) -> NSPoint { p.convert(NSPoint(x: Page.inset.width + 7, y: Page.inset.height + (CGFloat(line) + 0.5) * p.row), to: nil) }
 

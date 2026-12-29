@@ -202,7 +202,7 @@ import AppKit
     override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); if !bounds.contains(q) { return nil }; if !sides(q).isEmpty || note.folded { return self }; return super.hitTest(p) }
 
     override func mouseDown(with e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil), s = sides(p), f = sheet.frame, a = Sheet.mouse(); var moved = false, carry: Carry?; Bubble.hide(); Pens.hide()
+        let p = convert(e.locationInWindow, from: nil), s = sides(p), f = sheet.frame, a = sheet.convertPoint(toScreen: e.locationInWindow); var moved = false, carry: Carry?; Bubble.hide(); Pens.hide()
         while let n = sheet.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
             let m = Sheet.mouse(), d = CGPoint(x: m.x - a.x, y: m.y - a.y); if hypot(d.x, d.y) > 3 { moved = true }
             if moved, note.folded { if carry == nil { carry = Carry(sheet, alone: !e.modifierFlags.union(n.modifierFlags).isDisjoint(with: .shift)) }; carry!.to(CGPoint(x: d.x, y: -d.y)) }
