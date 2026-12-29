@@ -75,7 +75,7 @@ class Sheet : Window {
     /// 換成現在的語言
     public void Speak() { FontFamily = Words.Font; var w = new[] { T("delete"), T("tip.more"), T("fold"), T("copyAll.win"), T("tip.todo", "Ctrl+Shift+L") }; for (int i = 0; i < w.Length; i++) tools[i].Say(w[i]); Page.Speak(); Count(); Arrange_(); }
     public Mood Mood { get { return face.Mood; } }
-    public void Hello(int after = 350, int last = 280) { After(after, () => { face.Wear(Mood.Wink); After(last, () => { if (!over) face.Wear(Mood.Plain); }); }); }
+    public void Hello(int after = 350, int last = 280) { After(after, () => { face.Wear(Note.Cat.Mood == Mood.Wink ? Mood.Glad : Mood.Wink); After(last, () => face.Wear(over ? Note.Cat.Mood : Mood.Plain)); }); }
     static void After(int ms, Action f) { if (ms == 0) { f(); return; } var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) }; t.Tick += delegate { t.Stop(); f(); }; t.Start(); }
 
     // ── 選單裡的動作 ──
@@ -112,7 +112,7 @@ class Sheet : Window {
     // ── 滑鼠 ──
 
     public void Hover(bool on) {
-        if (!on && menu) return; if (over != on) face.Wear(on ? Moods.Other(face.Mood, Moods.Touched) : Mood.Plain); over = on;
+        if (!on && menu) return; if (over != on) face.Wear(on ? Note.Cat.Mood : Mood.Plain); over = on;
         if (Note.Folded) { if (on) { string t; int a, b; Rules.Sum(Note.Text, out t, out a, out b); string w = Words.Left(a, b); Bubble.Show_(Note.Name + (w == "" ? "" : "・" + w), this); } else Bubble.Hide_(); return; }
         foreach (var t in tools) t.Fade(on ? 1 : 0); label.BeginAnimation(OpacityProperty, null); label.Opacity = on ? 0 : 1; grip.Opacity = on ? 1 : 0; Page.Under.Bar = on; Page.Under.Later();
     }

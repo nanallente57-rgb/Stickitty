@@ -9,14 +9,9 @@ using System.Windows.Media;
 
 /// 貓的表情，順序和 Mac 的 Mood 一樣；圖形在 cats.json 的 moods
 enum Mood { Plain, Wink, Glad, Sleepy, Stare, Cross, Pout }
-static class Moods {
-    public static readonly Mood[] All = (Mood[])Enum.GetValues(typeof(Mood)), Touched = { Mood.Wink, Mood.Wink, Mood.Glad, Mood.Sleepy, Mood.Stare, Mood.Cross, Mood.Pout };      // 滑鼠碰到貓的時候挑一種
-    static readonly Random dice = new Random(); public static Func<Mood[], Mood> Roll = l => l[dice.Next(l.Length)];
-    public static Mood Other(Mood m, Mood[] l = null) { return Roll((l ?? All).Where(x => x != m).ToArray()); }
-}
 /// 六種貓。圖形和顏色來自 shared/cats.json（Mac 版匯出的），這裡只負責畫
 class Cat {
-    public string Id, Name; public Brush Paper, Words, Ink, Collar, Mark, Tail, Iris; public Piece[] Coat, Face;
+    public string Id, Name; public Brush Paper, Words, Ink, Collar, Mark, Tail, Iris; public Mood Mood; public Piece[] Coat, Face;
     public struct Piece { public Geometry D; public Brush Fill; public Pen Line; public bool Bell; }
     public bool Black { get { return Id == "black"; } }
     public Color CollarColor { get { return ((SolidColorBrush)Collar).Color; } }
@@ -30,7 +25,7 @@ class Cat {
         string s; using (var r = new StreamReader(typeof(Cat).Assembly.GetManifestResourceStream("cats.json"))) s = r.ReadToEnd();
         var d = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(s); Clip = Shape.Parse((string)d["clip"]); moods = ((IEnumerable)d["moods"]).Cast<IEnumerable>().Select(m => m.Cast<Dictionary<string, object>>().Select(p => new Part { D = Shape.Parse((string)p["d"]), Fill = p.ContainsKey("fill") ? (string)p["fill"] : null, Line = p.ContainsKey("line") ? (string)p["line"] : null, W = p.ContainsKey("w") ? Convert.ToDouble(p["w"]) : 0 }).ToArray()).ToArray(); Head = Shape.Parse((string)d["head"]); Paw = Shape.Parse((string)d["paw"]); Pin.Read(d["pins"]);
         Func<object, Piece[]> pieces = l => ((IEnumerable)l).Cast<Dictionary<string, object>>().Select(p => new Piece { D = Shape.Parse((string)p["d"]), Bell = p.ContainsKey("bell"), Fill = p.ContainsKey("fill") ? Shape.Fill((string)p["fill"]) : null, Line = p.ContainsKey("line") ? Shape.Line(Shape.Fill((string)p["line"]), Convert.ToDouble(p["w"])) : null }).ToArray();
-        All = ((IEnumerable)d["cats"]).Cast<Dictionary<string, object>>().Select(c => new Cat { Id = (string)c["id"], Name = (string)c["name"], Paper = Shape.Fill((string)c["paper"]), Words = Shape.Fill((string)c["words"]), Ink = Shape.Fill((string)c["ink"]), Collar = Shape.Fill((string)c["collar"]), Mark = Shape.Fill((string)c["mark"]), Tail = Shape.Fill((string)c["tail"]), Iris = Shape.Fill((string)c["iris"]), Coat = pieces(c["coat"]), Face = pieces(c["face"]) }).ToArray();
+        All = ((IEnumerable)d["cats"]).Cast<Dictionary<string, object>>().Select(c => new Cat { Id = (string)c["id"], Name = (string)c["name"], Paper = Shape.Fill((string)c["paper"]), Words = Shape.Fill((string)c["words"]), Ink = Shape.Fill((string)c["ink"]), Collar = Shape.Fill((string)c["collar"]), Mark = Shape.Fill((string)c["mark"]), Tail = Shape.Fill((string)c["tail"]), Iris = Shape.Fill((string)c["iris"]), Mood = (Mood)Convert.ToInt32(c["mood"]), Coat = pieces(c["coat"]), Face = pieces(c["face"]) }).ToArray();
     }
     /// 畫一張臉。原點在紙的上緣最左邊，往上是耳朵
     public void Draw(DrawingContext dc, Point at, double k, bool alone, Mood mood) {
@@ -44,7 +39,7 @@ class Cat {
     }
     /// 趴著的長長貓，像一把貓尺：頭在左邊不動，身體往右長到 l，尾巴貼著底邊。at 是左下角；尺寸和 Mac 的 Shape.long 一樣
     public const double LongK = .42, LongLow = -41;
-    public void Long(DrawingContext dc, Point at, double l, Mood mood) {
+    public void Long(DrawingContext dc, Point at, double l) {
         double w = l / LongK, low = LongLow, a = 96, b = w - 58, room = Math.Max(0, b - a);
         var body = Shape.Loop(90, 0, 9, w, 0, 20.5, w, low, 20.5, 0, low, 22, 0, -8, 30, 10, 29, 6.5, 36, 7, 7, 54, 7, 7, 80, 29, 6.5);
         Func<FormattableString, Geometry> path = f => Shape.Parse(FormattableString.Invariant(f)); Func<double, double> u = t => a + room * t;
@@ -57,7 +52,7 @@ class Cat {
         }
         dc.PushTransform(new TranslateTransform(w, low)); dc.DrawGeometry(Tail, null, tail); dc.Pop(); dc.Pop();
         var ink = Shape.Fill("#FF3D4054").Clone(); ink.Opacity = .42; dc.DrawGeometry(null, Shape.Line(Black ? Shape.Grey(1, .2) : ink, 1.6), body);
-        Features(dc, false, mood, false); dc.DrawGeometry(null, Shape.Line(Ink, 1.4), arms); dc.Pop();
+        Features(dc, false, Mood, false); dc.DrawGeometry(null, Shape.Line(Ink, 1.4), arms); dc.Pop();
     }
     static readonly Geometry tail = Shape.Parse("M-8,0 C-14,3 -24,5 -30,9 C-35,12 -37,13.5 -37.5,17 C-38.5,26.5 -51,27 -51.5,17.5 C-52,7.5 -43,1.5 -32,0 Z"), arms = Shape.Parse("M17,-32 C26,-29 37,-30 44,-35.5 M73,-32 C62,-28.5 43,-29 42,-39.5");
     /// 選單裡的小貓頭

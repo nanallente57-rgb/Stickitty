@@ -115,16 +115,16 @@ static class Options {
 }
 /// 調透明度：抓著尾巴往右拉，貓就變長，頭留在左邊。貓越長，便簽越清楚；普通長度的貓是 20％，整條拉滿是 100％。方向鍵也能調
 class LongCat : FrameworkElement {
-    public const double Least = .2, Short = 62; public double Value { get; private set; } readonly Cat cat; readonly Action<double> change; double hold; public Mood Mood { get; private set; }
+    public const double Least = .2, Short = 62; public double Value { get; private set; } readonly Cat cat; readonly Action<double> change; double hold;
     static readonly DependencyProperty ShownProperty = DependencyProperty.Register("Shown", typeof(double), typeof(LongCat), new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender));
-    public LongCat(double v, Cat c, Action<double> f) { Value = v; cat = c; change = f; Mood = Moods.Roll(Moods.All); SetValue(ShownProperty, v); Height = 31; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, T("opacity")); }
+    public LongCat(double v, Cat c, Action<double> f) { Value = v; cat = c; change = f; SetValue(ShownProperty, v); Height = 31; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; System.Windows.Automation.AutomationProperties.SetName(this, T("opacity")); }
     /// glide：點在遠處時慢慢長過去
     public void Set(double v, bool glide = false) {
         v = Math.Round(Math.Min(1, Math.Max(Least, v > .975 ? 1 : v)), 2); if (v != Value) { Value = v; change(v); } double from = (double)GetValue(ShownProperty); BeginAnimation(ShownProperty, null); SetValue(ShownProperty, v);
         if (glide && !global::Glide.Still) BeginAnimation(ShownProperty, new System.Windows.Media.Animation.DoubleAnimation(from, v, TimeSpan.FromSeconds(.22)) { EasingFunction = new System.Windows.Media.Animation.CubicEase(), FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
     }
     /// 抓住尾巴就跟著手走；點別的地方，尾巴會過去
-    public void Grab(double x) { double l = Long(Value); bool tail = x >= l - 22 && x <= l + 6; hold = tail ? l - x : 9; Mood = Moods.Other(Mood); InvalidateVisual(); if (!tail) Set(Clear(x + hold), true); }
+    public void Grab(double x) { double l = Long(Value); bool tail = x >= l - 22 && x <= l + 6; hold = tail ? l - x : 9; if (!tail) Set(Clear(x + hold), true); }
     public void Pull(double x) { Set(Clear(x + hold)); }
     /// 透明度和貓的長度互換
     double Long(double v) { return Short + (ActualWidth - Short) * (v - Least) / (1 - Least); } double Clear(double l) { return Least + (1 - Least) * (l - Short) / Math.Max(1, ActualWidth - Short); }
@@ -132,7 +132,7 @@ class LongCat : FrameworkElement {
     protected override void OnMouseMove(MouseEventArgs e) { double x = e.GetPosition(this).X; if (IsMouseCaptured && x != at) { at = x; Pull(x); } }
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { ReleaseMouseCapture(); }
     protected override void OnKeyDown(KeyEventArgs e) { if (e.Key == Key.Left || e.Key == Key.Right) { Set(Value + (e.Key == Key.Left ? -.05 : .05)); e.Handled = true; } }
-    protected override void OnRender(DrawingContext dc) { dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight)); double h = -Cat.LongLow * Cat.LongK; dc.DrawRoundedRectangle(Shape.Grey(Look.Dark ? 1 : 0, .08), null, new Rect(1, 30 - h, Math.Max(0, ActualWidth - 2), h), h / 2, h / 2); cat.Long(dc, new Point(1, 30), Math.Max(Short, Long((double)GetValue(ShownProperty))) - 2, Mood); }
+    protected override void OnRender(DrawingContext dc) { dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight)); double h = -Cat.LongLow * Cat.LongK; dc.DrawRoundedRectangle(Shape.Grey(Look.Dark ? 1 : 0, .08), null, new Rect(1, 30 - h, Math.Max(0, ActualWidth - 2), h), h / 2, h / 2); cat.Long(dc, new Point(1, 30), Math.Max(Short, Long((double)GetValue(ShownProperty))) - 2); }
 }
 
 /// 收起來的貓頭旁邊的小字：這是哪一張

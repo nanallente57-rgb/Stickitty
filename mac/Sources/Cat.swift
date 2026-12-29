@@ -12,6 +12,7 @@ enum Cat: String, CaseIterable, Codable {
     var mark: CGColor { Self.c([0, 0xF2A355, 0xF2A65E, 0x9FA9B8, 0, 0x7A5A4C][n]) }                   // 花紋
     var tail: CGColor { Self.c([0xFFC9BC, 0xF2A355, 0x55525C, 0x9FA9B8, 0x5F626F, 0x7A5A4C][n]) }              // 長長貓的尾巴
     var iris: CGColor { Self.c([0x9CCBF0, 0x9AD4A0, 0xF5CC62, 0xF1D25E, 0xF6E7B4, 0x8FC4F2][n]) }              // 眼珠
+    var mood: Mood { [.stare, .wink, .plain, .sleepy, .cross, .pout][n] }                                             // 每隻固定的表情
     var ink: CGColor { self == .black ? Self.c(0xF6E7B4) : Shape.ink }
     var collar: CGColor { Self.c([0xFF7A59, 0x4FA3A0, 0x5B8DD9, 0xE8798F, 0xFF7A59, 0x5B8DD9][n]) }
     /// 選中框、圖示、文字用的強調色：這隻貓的項圈。當字看時淺色底要深一點、深色底要亮一點
@@ -27,9 +28,6 @@ enum Mood: Int, CaseIterable {
     case plain, wink, glad, sleepy, stare, cross, pout
     enum Ink: String { case ink, iris, dark, white }
     typealias Part = (d: CGPath, fill: Ink?, line: Ink?, w: CGFloat)
-    static let touched: [Mood] = [.wink, .wink, .glad, .sleepy, .stare, .cross, .pout]      // 滑鼠碰到貓的時候挑一種
-    nonisolated(unsafe) static var roll: ([Mood]) -> Mood = { $0.randomElement()! }         // 測試和拍圖時固定
-    static func other(than m: Mood, of l: [Mood] = allCases) -> Mood { roll(l.filter { $0 != m }) }
     var parts: [Part] {
         let m: CGFloat = 45, y: CGFloat = -12; var l: [Part] = []
         func arc(_ x: CGFloat, _ from: CGFloat, _ to: CGFloat) { let p = CGMutablePath(); p.move(to: CGPoint(x: x - 4, y: from)); p.addCurve(to: CGPoint(x: x + 4, y: from), control1: CGPoint(x: x - 2.5, y: to), control2: CGPoint(x: x + 2.5, y: to)); l.append((p, nil, .ink, 1.8)) }
@@ -130,7 +128,7 @@ enum Shape {
 
     /// 趴著的長長貓，像一把貓尺：頭在左邊不動，身體往右長到 l，尾巴貼著底邊。畫的時候照貓頭的原始大小，最後縮成 longK；底邊在 0
     static let longK: CGFloat = 0.42, longLow: CGFloat = -41
-    static func long(_ c: CGContext, _ cat: Cat, _ l: CGFloat, _ mood: Mood = .plain) {
+    static func long(_ c: CGContext, _ cat: Cat, _ l: CGFloat) {
         let w = l / longK, low = longLow, body = loop([(90, 0, 9), (w, 0, 20.5), (w, low, 20.5), (0, low, 22), (0, -8, 30), (10, 29, 6.5), (36, 7, 7), (54, 7, 7), (80, 29, 6.5)]), a: CGFloat = 96, b = w - 58, room = max(0, b - a), black = CGColor(srgbRed: 0.33, green: 0.32, blue: 0.36, alpha: 1)
         c.saveGState(); c.scaleBy(x: longK, y: longK); c.translateBy(x: 0, y: -low); c.setLineCap(.round); c.addPath(body); c.setFillColor(cat.paper); c.fillPath()
         c.saveGState(); c.addPath(body); c.clip(); c.setFillColor(cat.mark)
@@ -144,7 +142,7 @@ enum Shape {
         func z(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: w + x, y: low + y) }; let t = CGMutablePath(); t.move(to: z(-8, 0)); t.addCurve(to: z(-30, 9), control1: z(-14, 3), control2: z(-24, 5)); t.addCurve(to: z(-37.5, 17), control1: z(-35, 12), control2: z(-37, 13.5)); t.addCurve(to: z(-51.5, 17.5), control1: z(-38.5, 26.5), control2: z(-51, 27)); t.addCurve(to: z(-32, 0), control1: z(-52, 7.5), control2: z(-43, 1.5)); t.closeSubpath()
         c.addPath(t); c.setFillColor(cat.tail); c.fillPath(); c.restoreGState()
         c.addPath(body); c.setStrokeColor(cat == .black ? CGColor(gray: 1, alpha: 0.2) : ink.copy(alpha: 0.42)!); c.setLineWidth(1.6); c.strokePath()
-        let (f, look) = face(cat, 1, bell: false); wear(look, cat, mood); f.render(in: c)
+        let (f, look) = face(cat, 1, bell: false); wear(look, cat, cat.mood); f.render(in: c)
         let arms = CGMutablePath(); arms.move(to: CGPoint(x: 17, y: low + 9)); arms.addCurve(to: CGPoint(x: 44, y: low + 5.5), control1: CGPoint(x: 26, y: low + 12), control2: CGPoint(x: 37, y: low + 11)); arms.move(to: CGPoint(x: 73, y: low + 9)); arms.addCurve(to: CGPoint(x: 42, y: low + 1.5), control1: CGPoint(x: 62, y: low + 12.5), control2: CGPoint(x: 43, y: low + 12)); c.addPath(arms); c.setStrokeColor(cat.ink); c.setLineWidth(1.4); c.strokePath()
         c.restoreGState()
     }

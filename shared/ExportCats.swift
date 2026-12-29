@@ -16,7 +16,7 @@ func piece(_ l: CAShapeLayer) -> [String: Any] {
     var cats: [[String: Any]] = [], clip = ""
     for c in Cat.allCases {
         let a = Shape.face(c, 1).0, coat = a.sublayers![0]; clip = svg((coat.mask as! CAShapeLayer).path!)
-        var d: [String: Any] = ["id": c.rawValue, "name": c.name, "paper": hex(c.paper), "words": hex(c.words), "ink": hex(c.ink), "collar": hex(c.collar), "mark": hex(c.mark), "tail": hex(c.tail), "iris": hex(c.iris)]
+        var d: [String: Any] = ["id": c.rawValue, "name": c.name, "paper": hex(c.paper), "words": hex(c.words), "ink": hex(c.ink), "collar": hex(c.collar), "mark": hex(c.mark), "tail": hex(c.tail), "iris": hex(c.iris), "mood": c.mood.rawValue]
         d["coat"] = (coat.sublayers ?? []).map { piece($0 as! CAShapeLayer) }; let bare = Shape.face(c, 1, bell: false).0.sublayers!.count; d["face"] = a.sublayers!.enumerated().dropFirst().compactMap { i, l -> [String: Any]? in guard let l = l as? CAShapeLayer else { return nil }; var p = piece(l); if i >= bare { p["bell"] = true }; return p }; cats.append(d)
     }
     let pins: [[String: Any]] = Pin.allCases.map { n in ["tilt": Double(n.tilt), "low": Double(n.box.minY), "high": Double(n.box.maxY), "rest": Double(n.rest), "flat": [n.flat.minX, n.flat.minY, n.flat.width, n.flat.height].map { Double($0) }, "parts": n.parts.map { q -> [String: Any] in var d: [String: Any] = ["d": svg(q.d), "w": Double(q.w), "ink": q.ink.rawValue]; if q.back { d["back"] = true }; if q.edge { d["edge"] = true }; if q.wire { d["wire"] = true }; return d }] }
