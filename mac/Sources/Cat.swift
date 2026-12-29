@@ -118,6 +118,17 @@ enum Shape {
         return (all, look)
     }
     private static func dot(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> CGPath { CGPath(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2), transform: nil) }
+    /// 把一張臉直接畫出來。不能用 layer.render：畫在視窗上時它不照 mask 剪，花斑會跑到耳朵外面
+    static func paint(_ l: CALayer, _ c: CGContext) {
+        for s in l.sublayers ?? [] {
+            c.saveGState(); if let p = (s.mask as? CAShapeLayer)?.path { c.addPath(p); c.clip() }
+            if let q = s as? CAShapeLayer, let p = q.path {
+                if let k = q.fillColor { c.addPath(p); c.setFillColor(k); c.fillPath() }
+                if let k = q.strokeColor, q.lineWidth > 0 { c.addPath(p); c.setStrokeColor(k); c.setLineWidth(q.lineWidth); c.setLineCap(.round); c.setLineJoin(.round); c.strokePath() }
+            }
+            paint(s, c); c.restoreGState()
+        }
+    }
     /// 換表情
     static func wear(_ l: CALayer, _ cat: Cat, _ m: Mood) {
         func c(_ i: Mood.Ink?) -> CGColor? { switch i { case .ink: cat.ink; case .iris: cat.iris; case .dark: ink; case .white: CGColor(gray: 1, alpha: 1); case nil: nil } }
@@ -142,7 +153,7 @@ enum Shape {
         func z(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: w + x, y: low + y) }; let t = CGMutablePath(); t.move(to: z(-8, 0)); t.addCurve(to: z(-30, 9), control1: z(-14, 3), control2: z(-24, 5)); t.addCurve(to: z(-37.5, 17), control1: z(-35, 12), control2: z(-37, 13.5)); t.addCurve(to: z(-51.5, 17.5), control1: z(-38.5, 26.5), control2: z(-51, 27)); t.addCurve(to: z(-32, 0), control1: z(-52, 7.5), control2: z(-43, 1.5)); t.closeSubpath()
         c.addPath(t); c.setFillColor(cat.tail); c.fillPath(); c.restoreGState()
         c.addPath(body); c.setStrokeColor(cat == .black ? CGColor(gray: 1, alpha: 0.2) : ink.copy(alpha: 0.42)!); c.setLineWidth(1.6); c.strokePath()
-        let (f, look) = face(cat, 1, bell: false); wear(look, cat, cat.mood); f.render(in: c)
+        let (f, look) = face(cat, 1, bell: false); wear(look, cat, cat.mood); paint(f, c)
         let arms = CGMutablePath(); arms.move(to: CGPoint(x: 17, y: low + 9)); arms.addCurve(to: CGPoint(x: 44, y: low + 5.5), control1: CGPoint(x: 26, y: low + 12), control2: CGPoint(x: 37, y: low + 11)); arms.move(to: CGPoint(x: 73, y: low + 9)); arms.addCurve(to: CGPoint(x: 42, y: low + 1.5), control1: CGPoint(x: 62, y: low + 12.5), control2: CGPoint(x: 43, y: low + 12)); c.addPath(arms); c.setStrokeColor(cat.ink); c.setLineWidth(1.4); c.strokePath()
         c.restoreGState()
     }
@@ -150,10 +161,10 @@ enum Shape {
     static func icon(_ cat: Cat, _ side: CGFloat) -> NSImage {
         NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
             guard let c = NSGraphicsContext.current?.cgContext else { return false }
-            let k = (side - 1) / 90, o = CGPoint(x: 0.5, y: side / 2 + 8 * k), l = CALayer(), (f, _) = face(cat, k, alone: true)
+            let k = (side - 1) / 90, o = CGPoint(x: 0.5, y: side / 2 + 8 * k), (f, _) = face(cat, 1, alone: true)
             c.addPath(head(at: o, k)); c.setFillColor(cat.paper); c.fillPath()
             if cat != .black { c.addPath(head(at: o, k)); c.setStrokeColor(CGColor(gray: 0, alpha: 0.16)); c.setLineWidth(0.6); c.strokePath() }
-            f.position = o; l.addSublayer(f); l.render(in: c); return true
+            c.translateBy(x: o.x, y: o.y); c.scaleBy(x: k, y: k); paint(f, c); return true
         }
     }
 }

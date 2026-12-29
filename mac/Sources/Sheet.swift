@@ -18,11 +18,16 @@ import AppKit
         let s = Sheet(n); all.append(s); if front { s.orderFrontRegardless(); s.view.hello() }; return s
     }
     /// 新的一張，貼在滑鼠附近，馬上可以打字
-    @discardableResult static func fresh() -> Sheet {
+    /// 新的一張：平常放在滑鼠旁邊；從哪一張按的，就依序找那一張的右邊、下邊、左邊，要放得下、沒有別張
+    @discardableResult static func fresh(by from: Sheet? = nil) -> Sheet {
         let n = Note(); n.cat = Prefs.nextCat(); n.look = Note.Look(rawValue: Prefs.d.string(forKey: "look") ?? "") ?? .card; n.lines = Prefs.d.bool(forKey: "lines"); n.font = Prefs.d.string(forKey: "font") ?? ""; n.size = Prefs.d.double(forKey: "size")
-        let m = mouse(), v = (NSScreen.screens.first { NSMouseInRect(m, $0.frame, false) } ?? NSScreen.screens[0]).visibleFrame
-        var o = NSPoint(x: m.x - 60, y: m.y + 20 - n.h)
-        func settle() { o.x = min(max(o.x, v.minX + 12), v.maxX - n.w - 12); o.y = min(max(o.y, v.minY + 12), v.maxY - n.h - 12) }
+        let m = mouse(), by = from?.note.folded == false ? from : nil, v = (by?.screen ?? NSScreen.screens.first { NSMouseInRect(m, $0.frame, false) } ?? NSScreen.screens[0]).visibleFrame
+        var o = NSPoint(x: m.x - 60, y: m.y + 20 - n.h), edge: CGFloat = 12
+        if let f = by?.frame {
+            let l = [CGRect(x: f.maxX + 12, y: f.maxY - n.h, width: n.w, height: n.h), CGRect(x: f.minX, y: f.minY - 12 - n.h, width: n.w, height: n.h), CGRect(x: f.minX - 12 - n.w, y: f.maxY - n.h, width: n.w, height: n.h)].filter { v.contains($0) }
+            if let q = l.first(where: { r in !all.contains { $0.isVisible && $0.frame.intersects(r) } }) ?? l.first { o = q.origin; edge = 0 }
+        }
+        func settle() { o.x = min(max(o.x, v.minX + edge), v.maxX - n.w - edge); o.y = min(max(o.y, v.minY + edge), v.maxY - n.h - edge) }
         settle(); for _ in 0..<12 where all.contains(where: { $0.isVisible && hypot($0.frame.minX - o.x, $0.frame.maxY - o.y - n.h) < 20 }) { o.x += 26; o.y -= 26; if o.y < v.minY + 12 || o.x > v.maxX - n.w - 12 { o.x = v.minX + 40; o.y = v.maxY - n.h - 40 } }
         settle(); n.x = o.x; n.y = zero - o.y - n.h; Store.add(n); let s = show(n); s.write(); return s
     }
@@ -102,7 +107,7 @@ import AppKit
     func fade(_ a: Double) { note.alpha = min(1, max(LongCat.least, a)); alphaValue = note.alpha; Store.later(note) }
     @objc func toggleTop() { note.top.toggle(); float(); orderFrontRegardless(); Store.save(note) }
     func copyAll() { guard !note.empty else { return }; view.page.copyAll(); view.copied() }
-    @objc func another() { Sheet.fresh() }
+    @objc func another() { Sheet.fresh(by: self) }
     /// 丟掉；有內容的先放進「最近刪除的」
     @objc func discard() {
         Bubble.hide(); Glide.stop(self); orderOut(nil); let l = line; l?.drop(self); Self.all.removeAll { $0 === self }
@@ -128,7 +133,7 @@ import AppKit
         scroll.documentView = page; addSubview(scroll)
         label.font = .systemFont(ofSize: 11, weight: .medium); label.alignment = .right; addSubview(label)
         tools = [Tool(.trash) { [unowned s] in s.discard() }, Tool(.more) { [unowned self] in options(at: NSPoint(x: bounds.maxX - 60, y: bounds.maxY - Shape.ear - Shape.strip - 2)) },
-                 Tool(.fold) { [unowned s] in s.fold() }, Tool(.copy) { [unowned s] in s.copyAll() }, Tool(.list) { [unowned self] in sheet.write(); page.toggleList(nil) }]
+                 Tool(.cat) { [unowned s] in s.another() }, Tool(.copy) { [unowned s] in s.copyAll() }, Tool(.list) { [unowned self] in sheet.write(); page.toggleList(nil) }]
         for t in tools { t.alphaValue = 0; addSubview(t) }
         grip.lineWidth = 1.3; grip.lineCap = .round; grip.fillColor = nil; grip.opacity = 0; grip.zPosition = 3; layer!.addSublayer(grip)
         page.changed = { [unowned self] in note.text = page.string; note.styles = Rules.runs(page.looks); note.pictures = page.pics; note.changed = Date(); Store.later(note); count() }
@@ -168,7 +173,7 @@ import AppKit
     /// 拷貝好了：圖示變成勾，貓眨一下
     func copied() { tools[3].flash(.check); hello(0) }
     /// 換成現在的語言
-    func speak() { for (t, s) in zip(tools, [T("delete"), T("tip.more"), T("fold"), T("copyAll"), T("tip.todo", "⇧⌘L")]) { t.toolTip = s; t.setAccessibilityLabel(s) }; page.setAccessibilityLabel(T("content")); page.needsDisplay = true; count(); place() }
+    func speak() { for (t, s) in zip(tools, [T("delete"), T("tip.more"), T("another"), T("copyAll"), T("tip.todo", "⇧⌘L")]) { t.toolTip = s; t.setAccessibilityLabel(s) }; page.setAccessibilityLabel(T("content")); page.needsDisplay = true; count(); place() }
     private func count() { let s = Rules.sum(note.text); label.stringValue = Words.left(s.left, s.done); let t = note.empty ? T("note") : note.name; sheet.title = t; setAccessibilityLabel(T("noteNamed", t)) }
 
     /// 眨一下眼；滑鼠在上面時一直瞇著

@@ -78,10 +78,28 @@ import Carbon.HIToolbox
             for _ in 0..<6 { a.fold(); await wait(0.03) }; await wait(0.4); ok("快速收合後按鈕還在", !a.note.folded && tools())
             var lost = 0; for i in 0..<25 { a.fold(); a.fold(); moved(); if i % 2 == 0 { a.orderOut(nil); await wait(0.07); a.orderFrontRegardless() } else { await wait(0.07) }; await wait(0.15); if !tools() { lost += 1 } }   // 一半的次數讓系統這時找不到視窗，像電腦很忙的時候
             ok("收合後滑鼠一動按鈕就在，電腦忙也一樣", lost == 0, "25 次有 \(lost) 次不見")
+            // 貓頭按鈕：多一張空白的，依序放在右、下、左；螢幕邊放不下的跳過
+            let home = a.frame, room = a.screen!.visibleFrame, others = Sheet.all.filter { $0 !== a && $0.isVisible }; others.forEach { $0.orderOut(nil) }; Sheet.mouse = { CGPoint(x: room.minX + 5, y: room.minY + 5) }; func plus() async -> Sheet { a.view.subviews.compactMap { $0 as? Tool }.first { $0.toolTip == T("another") }?.performClick(nil); await wait(0.1); return Sheet.all.last! }
+            func side(_ b: Sheet) -> String { let f = a.frame, g = b.frame; return b === a ? "沒有" : g.maxY == f.maxY && g.minX == f.maxX + 12 ? "右" : g.minX == f.minX && g.maxY == f.minY - 12 ? "下" : g.maxY == f.maxY && g.maxX == f.minX - 12 ? "左" : "\(g)" }
+            for (x, want) in [(room.midX - home.width / 2, "右下左"), (room.maxX - home.width - 8, "下左"), (room.minX + 8, "右下")] {
+                a.setFrameOrigin(NSPoint(x: x, y: room.maxY - home.height - 8)); var got = "", made: [Sheet] = []; for _ in want { let b = await plus(); got += side(b); if b !== a { made.append(b) } }
+                ok("貓頭按鈕多一張，依序放在\(want)", got == want && made.allSatisfy { $0.note.empty && !$0.note.folded } && made.last?.isKeyWindow == true && !a.note.folded, "\(got) \(a.frame) \(room)"); made.forEach { $0.discard() }
+            }
+            others.forEach { $0.orderFrontRegardless() }; Sheet.mouse = { head }
+            a.setFrame(home, display: true); a.keep(); a.write(); await wait(0.1); a.view.hover(true)
             Sheet.mouse = { CGPoint(x: head.x - 300, y: head.y) }; a.fold(); a.fold(); await wait(0.4); ok("滑鼠不在上面就只有件數", !tools()); a.view.hover(false); Sheet.mouse = { NSEvent.mouseLocation }
         }
         // 表情：每隻貓固定一種，滑鼠移上去才看得到
         do { a.view.hover(false); let was = a.view.mood; a.view.hover(true); let on = a.view.mood; a.view.hover(false); ok("滑鼠移上去是這隻貓的表情，移開變回來", was == .plain && on == a.note.cat.mood && a.view.mood == .plain && Set(Cat.allCases.map(\.mood)).count == 6, "\(was) \(on)") }
+        // 花斑要照耳朵的形狀剪。畫在視窗上才會跑出去，用 PDF 畫一次也看得出來
+        do {
+            func spill(_ cat: Cat, _ paint: (CGContext) -> Void) -> Int {
+                let d = NSMutableData(); var b = CGRect(x: 0, y: 0, width: 180, height: 44); let c = CGContext(consumer: CGDataConsumer(data: d)!, mediaBox: &b, nil)!; c.beginPDFPage(nil); c.translateBy(x: 6, y: 4); paint(c); c.endPDFPage(); c.closePDF()
+                let z = CGContext(data: nil, width: 360, height: 88, bitsPerComponent: 8, bytesPerRow: 1440, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!; z.scaleBy(x: 2, y: 2); z.drawPDFPage(CGPDFDocument(CGDataProvider(data: d)!)!.page(at: 1)!)
+                let q = z.data!.assumingMemoryBound(to: UInt8.self); var n = 0; for y in 0..<88 { for x in 0..<360 where (y < 20 || x < 10) && q[y * 1440 + x * 4 + 3] > 0 { n += 1 } }; return n
+            }
+            let out = Cat.allCases.map { cat in spill(cat) { Shape.long($0, cat, 170) } }; ok("長長貓的花斑沒有跑到耳朵外面", out.allSatisfy { $0 == 0 }, "\(out)")
+        }
         // 透明度：抓著尾巴拉長、縮短，點在遠處尾巴會過去
         do {
             var got: [Double] = []; let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 150, height: 31), styleMask: .borderless, backing: .buffered, defer: false); w.isReleasedWhenClosed = false; let v = LongCat(1, .orange) { got.append(($0 * 100).rounded() / 100) }; w.contentView = v
@@ -90,7 +108,7 @@ import Carbon.HIToolbox
         }
         // 語言
         ok("照系統猜語言", ["zh-Hant-TW", "zh-HK", "zh-Hans-CN", "zh-Hans-HK", "ja-JP", "en-GB", "fr-FR"].map { Lang.of($0) } == [.tw, .tw, .cn, .cn, .ja, .en, .en]); let was = Prefs.d.string(forKey: "lang")
-        for (l, w) in [(Lang.en, "New Note"), (.ja, "新しいふせん"), (.cn, "新建便签"), (.tw, "新增便簽")] { Prefs.d.set(l.rawValue, forKey: "lang"); App.shared.speak(); ok("換成 \(l.name)", T("new") == w && NSApp.mainMenu!.items[1].submenu!.items[0].title == w && a.view.subviews.compactMap { ($0 as? Tool)?.toolTip }.contains(T("fold"))) }
+        for (l, w) in [(Lang.en, "New Note"), (.ja, "新しいふせん"), (.cn, "新建便签"), (.tw, "新增便簽")] { Prefs.d.set(l.rawValue, forKey: "lang"); App.shared.speak(); ok("換成 \(l.name)", T("new") == w && NSApp.mainMenu!.items[1].submenu!.items[0].title == w && a.view.subviews.compactMap { ($0 as? Tool)?.toolTip }.contains(T("another"))) }
         Prefs.d.set(was, forKey: "lang"); App.shared.speak()
         ok("還有幾件", [Words.left(2, 1), Words.left(0, 3), Words.left(0, 0)] == [T("left", 2), T("allDone"), ""] && T("left", 2).contains("2"))
         // 選單列圖示：選單和面板換著用

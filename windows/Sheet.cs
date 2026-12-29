@@ -22,9 +22,13 @@ class Sheet : Window {
     public static Sheet Of(Note n) { return All.FirstOrDefault(s => s.Note == n); }
     public static Sheet Show_(Note n) { var s = Of(n); if (s == null) { s = new Sheet(n); All.Add(s); if (!Hidden_) { s.Show(); s.Hello(); } } else if (!Hidden_) s.Raise(); return s; }
     /// 新的一張，貼在滑鼠附近，馬上可以打字
-    public static Sheet Fresh() {
-        var before = Native.GetForegroundWindow(); var n = new Note { CatId = Prefs.NextCat(), Look = Prefs.Get("look", "card"), Lines = Prefs.Get("lines", "") == "1", Font = Prefs.Get("font", ""), Size = Prefs.Size }; var m = Native.Cursor(); m = new Point(m.X / Native.Scale, m.Y / Native.Scale); var v = Native.Area(m); double x = m.X - 60, y = m.Y - 20;
-        Action settle = () => { x = Math.Min(Math.Max(x, v.Left + 12), v.Right - n.W - 12); y = Math.Min(Math.Max(y, v.Top + 12), v.Bottom - n.H - 12); };
+    /// 新的一張：平常放在滑鼠旁邊；從哪一張按的，就依序找那一張的右邊、下邊、左邊，要放得下、沒有別張
+    public static Sheet Fresh(Sheet by = null) {
+        var before = Native.GetForegroundWindow(); var n = new Note { CatId = Prefs.NextCat(), Look = Prefs.Get("look", "card"), Lines = Prefs.Get("lines", "") == "1", Font = Prefs.Get("font", ""), Size = Prefs.Size }; var m = Native.Cursor(); m = new Point(m.X / Native.Scale, m.Y / Native.Scale); var v = Native.Area(m); double x = m.X - 60, y = m.Y - 20, edge = 12;
+        if (by != null && !by.Note.Folded) { Func<Sheet, Rect> at = s => new Rect(s.Left + Pad, s.Top + Pad, s.Width - 2 * Pad, s.Height - 2 * Pad); var f = at(by); v = Native.Area(new Point(f.X + f.Width / 2, f.Y + 20)); var room = v; room.Inflate(.5, .5);
+            var l = new[] { new Rect(f.Right + 12, f.Y, n.W, n.H), new Rect(f.X, f.Bottom + 12, n.W, n.H), new Rect(f.X - 12 - n.W, f.Y, n.W, n.H) }.Where(r => room.Contains(r)).ToList(); int k = l.FindIndex(r => !All.Any(s => s.IsVisible && at(s).IntersectsWith(r))); if (l.Count > 0) { x = l[Math.Max(k, 0)].X; y = l[Math.Max(k, 0)].Y; edge = 0; }
+        }
+        Action settle = () => { x = Math.Min(Math.Max(x, v.Left + edge), v.Right - n.W - edge); y = Math.Min(Math.Max(y, v.Top + edge), v.Bottom - n.H - edge); };
         settle(); for (int i = 0; i < 12 && All.Any(s => s.IsVisible && Math.Abs(s.Note.X - x) + Math.Abs(s.Note.Y - y) < 28); i++) { x += 26; y += 26; if (x > v.Right - n.W - 12 || y > v.Bottom - n.H - 12) { x = v.Left + 40; y = v.Top + 40; } } settle();
         n.X = x; n.Y = y; Store.Add(n); var t = Show_(n); t.Before = before; t.Write(); return t;
     }
@@ -40,7 +44,7 @@ class Sheet : Window {
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; ShowActivated = false; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.Manual; UseLayoutRounding = true; FontFamily = Words.Font; Topmost = n.Top; Opacity = n.Alpha; 
         Content = root; paper.Effect = new DropShadowEffect { BlurRadius = 15, ShadowDepth = 3.5, Direction = 270, Opacity = .3, RenderingBias = RenderingBias.Performance };
         box.CornerRadius = new CornerRadius(Shape.Round - Shape.Edge); box.Background = Brushes.White; box.BorderBrush = Shape.Grey(0, .09); box.BorderThickness = new Thickness(.6); hold.Child = Page; label.FontSize = 11; label.TextAlignment = TextAlignment.Right; label.IsHitTestVisible = false; grip.StrokeThickness = 1.3; grip.StrokeStartLineCap = grip.StrokeEndLineCap = PenLineCap.Round; grip.Opacity = 0; grip.IsHitTestVisible = false;
-        tools.Add(new Tool("trash", "", Discard)); tools.Add(new Tool("more", "", Options_)); tools.Add(new Tool("fold", "", Fold)); tools.Add(new Tool("copy", "", CopyAll)); tools.Add(new Tool("list", "", () => { Write(); Page.ToggleList(); }));
+        tools.Add(new Tool("trash", "", Discard)); tools.Add(new Tool("more", "", Options_)); tools.Add(new Tool("cat", "", () => Fresh(this))); tools.Add(new Tool("copy", "", CopyAll)); tools.Add(new Tool("list", "", () => { Write(); Page.ToggleList(); }));
         foreach (var e in new UIElement[] { paper, box, Page.Under, hold, Page.Over, label }.Concat(tools).Concat(new UIElement[] { face, grip })) root.Children.Add(e);
         Page.Changed = () => { Note.Text = Page.Text; Note.Styles = Rules.Runs(Page.Looks); Note.Pictures = Page.Pics; Note.Changed = DateTime.UtcNow; Store.Later(Note); Count(); }; Page.Ticked = b => { if (b) Hello(0, 600); }; Page.Leave = Leave; Page.Grow = Grow; Page.Grew = Rise; Deactivated += delegate { Pens.Hide(); };
         MouseEnter += delegate { Hover(true); }; MouseLeave += delegate { Hover(false); }; MouseMove += (s, e) => { if (e.LeftButton != MouseButtonState.Released) return; if (!over && !Note.Folded) Hover(true); Cursor = CursorAt(Spot(e)); }; PreviewMouseLeftButtonDown += Down; MouseRightButtonUp += (s, e) => { e.Handled = true; Options_(); }; PreviewKeyDown += (s, e) => { if (Keyboard.Modifiers == ModifierKeys.Control) { if (e.Key == Key.W) { e.Handled = true; Fold(); } else if (e.Key == Key.N) { e.Handled = true; Fresh(); } } };
@@ -73,7 +77,7 @@ class Sheet : Window {
     }
     void Count() { string t; int a, b; Rules.Sum(Note.Text, out t, out a, out b); label.Text = Words.Left(a, b); Title = Note.Empty ? T("note") : Note.Name; System.Windows.Automation.AutomationProperties.SetName(this, T("noteNamed", Title)); }
     /// 換成現在的語言
-    public void Speak() { FontFamily = Words.Font; var w = new[] { T("delete"), T("tip.more"), T("fold"), T("copyAll.win"), T("tip.todo", "Ctrl+Shift+L") }; for (int i = 0; i < w.Length; i++) tools[i].Say(w[i]); Page.Speak(); Count(); Arrange_(); }
+    public void Speak() { FontFamily = Words.Font; var w = new[] { T("delete"), T("tip.more"), T("another"), T("copyAll.win"), T("tip.todo", "Ctrl+Shift+L") }; for (int i = 0; i < w.Length; i++) tools[i].Say(w[i]); Page.Speak(); Count(); Arrange_(); }
     public Mood Mood { get { return face.Mood; } }
     public void Hello(int after = 350, int last = 280) { After(after, () => { face.Wear(Note.Cat.Mood == Mood.Wink ? Mood.Glad : Mood.Wink); After(last, () => face.Wear(over ? Note.Cat.Mood : Mood.Plain)); }); }
     static void After(int ms, Action f) { if (ms == 0) { f(); return; } var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) }; t.Tick += delegate { t.Stop(); f(); }; t.Start(); }

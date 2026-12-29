@@ -48,6 +48,18 @@ static class SelfTest {
         a.Left = 200; a.Top = 150; a.Keep(); var g = Box(a); a.Fold(); Ok("收成貓頭，位置不動", a.Note.Folded && a.Left == g.Left && a.Top == g.Top && a.Width == Shape.HeadW + 36, Box(a) + ""); a.Fold(); Ok("再打開大小位置一樣", Box(a) == g, g + " → " + Box(a));
         var v = Native.Area(new Point(a.Left, a.Top)); a.Fold(); a.Left = v.Right - 70; a.Top = v.Bottom - 70; a.Keep(); var h = Box(a); a.Fold(); Ok("在角落打開不會跑出螢幕", a.Left + a.Width - 18 <= v.Right && a.Top + a.Height - 18 <= v.Bottom, Box(a) + " " + v); a.Fold(); Ok("沒搬動就收回原位", Box(a) == h, h + " → " + Box(a)); a.Fold(); a.Left = 200; a.Top = 150; a.Keep();
         a.Hover(true); Func<bool> tools = () => ((System.Windows.Controls.Canvas)a.Content).Children.OfType<Tool>().All(t => t.IsHitTestVisible && t.IsVisible); Ok("滑過去按鈕出來", tools()); a.Fold(); a.Fold(); Ok("收合後先收起按鈕", !tools()); a.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseMoveEvent }); Ok("滑鼠一動按鈕就回來", tools()); a.Hover(false);
+        // 貓頭按鈕：多一張空白的，依序放在右、下、左；螢幕邊放不下的跳過
+        var hid = Sheet.All.Where(x => x != a && x.IsVisible).ToList(); hid.ForEach(x => x.Hide()); a.Top = v.Top + 8 - 18;
+        foreach (string want in new[] { "右下左", "下左", "右下" }) {
+            a.Left = want == "右下左" ? v.Left + (v.Width - a.Width) / 2 : want == "下左" ? v.Right - a.Width + 18 - 8 : v.Left + 8 - 18; string put = ""; var made = new List<Sheet>(); var f = Box(a); f.Inflate(-18, -18);
+            foreach (char _ in want) {
+                ((System.Windows.Controls.Canvas)a.Content).Children.OfType<Tool>().First(t => T("another").Equals(t.ToolTip)).RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent }); await Wait(100); var z = Sheet.All.Last(); if (z == a) break; made.Add(z); var q = Box(z); q.Inflate(-18, -18);
+                Func<double, double, bool> eq = (m, n) => Math.Abs(m - n) < .1; put += eq(q.Y, f.Y) && eq(q.X, f.Right + 12) ? "右" : eq(q.X, f.X) && eq(q.Y, f.Bottom + 12) ? "下" : eq(q.Y, f.Y) && eq(q.Right, f.X - 12) ? "左" : "(" + q + ")";
+            }
+            Ok("貓頭按鈕多一張，依序放在" + want, put == want && made.All(z => z.Note.Empty && !z.Note.Folded) && made.Last().Page.IsKeyboardFocusWithin && !a.Note.Folded, put + " " + f + " " + v); made.ForEach(z => z.Discard());
+        }
+        hid.ForEach(x => x.Show());
+        a.Left = 200; a.Top = 150; a.Keep(); a.Write(); await Wait(900);
         a.Wear(Cat.Of("siamese")); a.Paper("fur", true); a.Fade(.6); a.ToggleTop(); Ok("透明度、不浮在上面", a.Opacity == .6 && !a.Topmost); a.Hover(false); var was_ = a.Mood; a.Hover(true); var on_ = a.Mood; a.Hover(false); Ok("滑鼠移上去是這隻貓的表情，移開變回來", was_ == Mood.Plain && on_ == a.Note.Cat.Mood && a.Mood == Mood.Plain && Cat.All.Select(cat_ => cat_.Mood).Distinct().Count() == 6, was_ + " " + on_);
         double got = 0; var pull = new LongCat(1, Cat.Of("orange"), x => got = x); pull.Measure(new Size(150, 31)); pull.Arrange(new Rect(0, 0, 150, 31)); pull.Grab(140); Ok("按著尾巴不拉，長度不變", got == 0 && pull.Value == 1, got + ""); pull.Pull(85); Ok("拉到一半", got == .5, got + ""); pull.Grab(88); pull.Pull(-80); Ok("縮到最短是普通的貓", got == .2 && pull.Value == .2, got + ""); pull.Grab(108); Ok("點遠一點，尾巴過去", got == .7, got + ""); pull.Pull(400); Ok("拉到最長是全部", got == 1, got + "");
         await Tongues();
@@ -248,7 +260,7 @@ static class SelfTest {
     static async Task Tongues() {
         Ok("還有幾件", Left(2, 1) == T("left", 2) && Left(0, 3) == T("allDone") && Left(0, 0) == "" && T("left", 2).Contains("2"));
         Ok("照系統猜語言", string.Join("", new[] { "zh-TW", "zh-Hant-HK", "zh-CN", "zh-Hans-HK", "ja-JP", "en-US", "fr-FR" }.Select(Guess)) == "0011322"); string was = Prefs.Get("lang", ""); var s = Sheet.All[0];
-        foreach (var x in new[] { new { C = "en", W = "New Note" }, new { C = "ja", W = "新しいふせん" }, new { C = "zh-Hans", W = "新建便签" }, new { C = "zh-Hant", W = "新增便簽" } }) { Prefs.Set("lang", x.C); Words.Refresh(); s.Speak(); await Wait(); Ok("換成 " + x.C, T("new") == x.W && ((System.Windows.Controls.Canvas)s.Content).Children.OfType<Tool>().Any(t => (string)t.ToolTip == T("fold"))); }
+        foreach (var x in new[] { new { C = "en", W = "New Note" }, new { C = "ja", W = "新しいふせん" }, new { C = "zh-Hans", W = "新建便签" }, new { C = "zh-Hant", W = "新增便簽" } }) { Prefs.Set("lang", x.C); Words.Refresh(); s.Speak(); await Wait(); Ok("換成 " + x.C, T("new") == x.W && ((System.Windows.Controls.Canvas)s.Content).Children.OfType<Tool>().Any(t => (string)t.ToolTip == T("another"))); }
         Prefs.Set("lang", was); Words.Refresh(); s.Speak();
     }
     static async Task Two() {

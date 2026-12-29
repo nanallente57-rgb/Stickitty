@@ -2,7 +2,7 @@ import AppKit
 
 /// 圓潤的線條圖示，自己畫的：24 點的格子、線頭和轉角都是圓的
 enum Icons {
-    enum Name: CaseIterable { case note, new, list, fold, more, trash, pin, copy, check, show, hide, back }
+    enum Name: CaseIterable { case note, new, list, cat, more, trash, pin, copy, check, show, hide, back }
 
     static func image(_ n: Name, _ side: CGFloat = 24, bold w: CGFloat = 1.7) -> NSImage {
         let i = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
@@ -21,7 +21,7 @@ enum Icons {
             c.addPath(Shape.loop([(4, 20, 3.6), (4, 9.4, 1.8), (4.9, 3.2, 1.4), (8.6, 7, 0.9), (11.2, 7, 0.9), (14.9, 3.2, 1.4), (15.8, 8.4, 1.1), (20.4, 8.4, 3.2), (20.4, 20, 3.6)])); c.strokePath(); line(p(8.2, 12.9), p(16.2, 12.9)); line(p(8.2, 16.2), p(12.8, 16.2))
         case .new: line(p(12, 5.4), p(12, 18.6)); line(p(5.4, 12), p(18.6, 12))
         case .list: for y in [CGFloat(7.4), 16.6] { c.strokeEllipse(in: CGRect(x: 4, y: y - 2.6, width: 5.2, height: 5.2)); line(p(13, y), p(20, y)) }
-        case .fold: c.addPath(Shape.loop([(3.8, 19.6, 5.6), (3.8, 9.4, 3), (4.8, 3.2, 1.6), (9.2, 7.6, 1), (14.8, 7.6, 1), (19.2, 3.2, 1.6), (20.2, 9.4, 3), (20.2, 19.6, 5.6)])); c.strokePath(); for x in [CGFloat(8.8), 15.2] { dot(x, 13, w * 0.72) }
+        case .cat: c.addPath(Shape.loop([(3.8, 19.6, 5.6), (3.8, 9.4, 3), (4.8, 3.2, 1.6), (9.2, 7.6, 1), (14.8, 7.6, 1), (19.2, 3.2, 1.6), (20.2, 9.4, 3), (20.2, 19.6, 5.6)])); c.strokePath(); for x in [CGFloat(8.8), 15.2] { dot(x, 13, w * 0.72) }
         case .more: for x in [CGFloat(6), 12, 18] { dot(x, 12, 1.7) }
         case .trash:
             line(p(4.6, 7), p(19.4, 7)); c.move(to: p(9, 6.8)); c.addCurve(to: p(15, 6.8), control1: p(9.2, 3.2), control2: p(14.8, 3.2)); c.strokePath()

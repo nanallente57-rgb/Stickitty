@@ -102,7 +102,7 @@ static class Icons {
     public static void Draw(DrawingContext dc, string n, Brush b, double side, double w = 1.7) {
         double k = side / 24; dc.PushTransform(new ScaleTransform(k, k)); if (n == "pin") dc.PushTransform(new RotateTransform(40, 12, 12)); var p = Shape.Line(b, w);
         if (n == "more") foreach (double x in new[] { 6.0, 12, 18 }) dc.DrawEllipse(b, null, new Point(x, 12), 1.7, 1.7);
-        else if (n == "fold") { dc.DrawGeometry(null, p, Shape.Loop(3.8, 19.6, 5.6, 3.8, 9.4, 3, 4.8, 3.2, 1.6, 9.2, 7.6, 1, 14.8, 7.6, 1, 19.2, 3.2, 1.6, 20.2, 9.4, 3, 20.2, 19.6, 5.6)); foreach (double x in new[] { 8.8, 15.2 }) dc.DrawEllipse(b, null, new Point(x, 13), w * .72, w * .72); }
+        else if (n == "cat") { dc.DrawGeometry(null, p, Shape.Loop(3.8, 19.6, 5.6, 3.8, 9.4, 3, 4.8, 3.2, 1.6, 9.2, 7.6, 1, 14.8, 7.6, 1, 19.2, 3.2, 1.6, 20.2, 9.4, 3, 20.2, 19.6, 5.6)); foreach (double x in new[] { 8.8, 15.2 }) dc.DrawEllipse(b, null, new Point(x, 13), w * .72, w * .72); }
         else { dc.DrawGeometry(null, p, Geometry.Parse(D[n])); if (n == "show" || n == "hide") dc.DrawEllipse(b, null, new Point(12, 12), 2.5, 2.5); }
         if (n == "pin") dc.Pop(); dc.Pop();
     }
