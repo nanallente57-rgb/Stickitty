@@ -55,6 +55,8 @@
  {"name":"樣子：刪除線","do":"looks","text":"0 3 strike;1 3 bold mark-pink","arg":"6","want":"0 1 strike;1 2 bold strike mark-pink;3 1 bold mark-pink"},
  {"name":"圖釘：同一張便簽的七張圖都不一樣","do":"pin","text":"A1B2.1.jpg A1B2.2.jpg A1B2.3.jpg A1B2.4.jpg A1B2.5.jpg A1B2.6.jpg A1B2.7.jpg","want":"2 5 1 4 0 3 6"},
  {"name":"圖釘：去背的圖不用夾的","do":"pin","text":"A1B2.1.png A1B2.2.png A1B2.3.png","want":"0 5 6"},
+ {"name":"照片微微歪：一張左一張右，大的歪得少","do":"lean","text":"A1B2.1.jpg A1B2.2.jpg A1B2.3.jpg A1B2.4.jpg","arg":"214 130","want":"-1.52 0.99 -1.43 0.90"},
+ {"name":"照片微微歪：小的也不超過 2.2 度","do":"lean","text":"A1B2.1.jpg A1B2.2.jpg A1B2.3.jpg A1B2.4.jpg","arg":"60 48","want":"-2.08 1.35 -1.96 1.23"},
  {"name":"圖片：一張佔幾行","do":"flow","text":"200 26 100 60","want":"3 0,9"},
  {"name":"圖片：兩張並排","do":"flow","text":"200 26 80 40 90 60","want":"3 0,9 88,9"},
  {"name":"圖片：放不下換一層","do":"flow","text":"200 26 120 40 100 60","want":"5 0,6 0,61"},

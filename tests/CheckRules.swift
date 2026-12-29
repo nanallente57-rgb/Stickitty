@@ -31,6 +31,7 @@ import Foundation
         case "drop": let l = raw.split(separator: " ").map { cell(String($0)) }, r = Rules.without(l, Int(c["arg"]!)!); got = Rules.parts(r).map { say($0.map { r[$0] }) }.joined(separator: " / ")
         case "again": got = say(Rules.again(c["arg"]!.split(separator: " ").map(String.init), raw.split(separator: " ").map { let w = $0.split(separator: "@").map(String.init); return (w[0], cell(w[1])) }))
         case "rows": let w = raw.split(separator: " ").map(String.init); got = say(Rules.rows(Int(w[0])!, Rules.Way(rawValue: w[1])!, Int(w[2])!, back: w.count > 3))
+        case "lean": let z = (c["arg"] ?? "").split(separator: " ").map { Double($0)! }; got = raw.split(separator: " ").map { String(format: "%.2f", Rules.lean(String($0), z[0], z[1])) }.joined(separator: " ")
         case "pin": got = raw.split(separator: " ").map { "\(Rules.pin(String($0)))" }.joined(separator: " ")
         case "flow": let w = raw.split(separator: " ").map { Double($0)! }, f = Rules.flow(stride(from: 2, to: w.count, by: 2).map { (w[$0], w[$0 + 1]) }, w[0], w[1]); got = "\(f.rows)" + f.at.map { " \(Int($0.x)),\(Int($0.y))" }.joined()
         case "follow": let w = c["arg"]!.components(separatedBy: "@"); got = w[1].split(separator: " ").map { "\(Rules.follow(Int($0)!, s, sel, w[0]))" }.joined(separator: " ")

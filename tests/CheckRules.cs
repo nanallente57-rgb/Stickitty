@@ -19,6 +19,7 @@ static class T { static Cell Cell_(string z) { var w = z.Split(','); return new 
             case "drop": var rest = Rules.Without(raw.Split(' ').Select(Cell_).ToList(), int.Parse(c["arg"])); got = string.Join(" / ", Rules.Parts(rest).Select(b => Say(b.Select(i => rest[i])))); break;
             case "again": got = Say(Rules.Again(c["arg"].Split(' '), raw.Split(' ').Select(z => { var w = z.Split('@'); return new KeyValuePair<string, Cell>(w[0], Cell_(w[1])); }).ToList())); break;
             case "rows": var v2 = raw.Split(' '); got = Say(Rules.Rows(int.Parse(v2[0]), v2[1], int.Parse(v2[2]), v2.Length > 3)); break;
+            case "lean": var lz = c["arg"].Split(' ').Select(double.Parse).ToArray(); got = string.Join(" ", raw.Split(' ').Select(z => Rules.Lean(z, lz[0], lz[1]).ToString("0.00"))); break;
             case "pin": got = string.Join(" ", raw.Split(' ').Select(z => Rules.Pin(z) + "")); break;
             case "flow": var f = raw.Split(' ').Select(double.Parse).ToArray(); int rows; var at2 = Rules.Flow(Enumerable.Range(1, f.Length / 2 - 1).Select(i => new Size_(f[i * 2], f[i * 2 + 1])).ToList(), f[0], f[1], out rows); got = rows + string.Concat(at2.Select(z => " " + (int)z.X + "," + (int)z.Y)); break;
             case "follow": var h2 = c["arg"].Split('@'); got = string.Join(" ", h2[1].Split(' ').Select(z => Rules.Follow(int.Parse(z), s, at, len, h2[0]))); break;

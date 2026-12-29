@@ -41,7 +41,7 @@ import UniformTypeIdentifiers
 /// 便簽上的一張圖。上面有個小東西釘著，釘著的圖佔住那幾行，拿下來就能到處放
 @MainActor final class Photo: NSView {
     /// 圖的四周留給叉叉和把手，上面留給圖釘
-    static let rim: CGFloat = 10, top: CGFloat = 34
+    static let rim: CGFloat = 13, top: CGFloat = 34
     static func inner(_ f: CGRect) -> CGRect { CGRect(x: f.minX + rim, y: f.minY + top, width: f.width - rim * 2, height: f.height - rim - top) }
     static func outer(_ r: CGRect) -> CGRect { CGRect(x: r.minX - rim, y: r.minY - top, width: r.width + rim * 2, height: r.height + rim + top) }
     /// 照片的形狀：右下角往裡面翹 f，從離角落 n 的地方慢慢彎進去
@@ -52,7 +52,7 @@ import UniformTypeIdentifiers
         p.addArc(tangent1End: CGPoint(x: r.minX, y: y), tangent2End: CGPoint(x: r.minX, y: r.minY), radius: k); p.addArc(tangent1End: CGPoint(x: r.minX, y: r.minY), tangent2End: CGPoint(x: x, y: r.minY), radius: k); p.closeSubpath(); return p
     }
     /// 角落平常翹多少、滑過去翹多少
-    static let curl: (CGFloat, CGFloat) = (1.8, 3)
+    static let curl: (CGFloat, CGFloat) = (0.7, 1.1)
     /// 測試存圖時不等動畫
     static var still = false
     /// 影子往下。只有測試存圖時畫布是反的，才會改它
@@ -61,8 +61,8 @@ import UniformTypeIdentifiers
     static let edge: CGFloat = 2.5
     unowned let page: Page; var pic: Rules.Pic { didSet { if pic != oldValue { speak(); ease() } } }
     private var image: CGImage?, px = 0, over = false, floating = false
-    /// 釘好了幾成、角落翹多少，還有正在動的計時器
-    private var held: CGFloat, crown: CGFloat = 0, corner = Photo.curl.0, tick: Timer?
+    /// 釘好了幾成、角落翹多少、歪了幾成（滑過去就轉正，看得清楚），還有正在動的計時器
+    private var held: CGFloat, crown: CGFloat = 0, corner = Photo.curl.0, skew: CGFloat = 1, tick: Timer?
     private var pin: Pin { Pin(rawValue: Rules.pin(pic.file))! }
     init(_ p: Page, _ c: Rules.Pic) { page = p; pic = c; held = c.line == nil ? 0 : 1; super.init(frame: .zero); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)); setAccessibilityElement(true); setAccessibilityRole(.image); speak() }
     required init?(coder: NSCoder) { nil }
@@ -84,33 +84,34 @@ import UniformTypeIdentifiers
     func sleep() { image = nil; px = 0 }
     /// 圖釘上下、角落翹起都慢慢變
     private func ease() {
-        let to = (pic.line == nil ? CGFloat(0) : 1, over ? Self.curl.1 : Self.curl.0); guard held != to.0 || corner != to.1 else { return }; needsDisplay = true
-        if Self.still || window?.isVisible != true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { tick?.invalidate(); tick = nil; (held, corner) = to; return }; guard tick == nil else { return }; var last = CACurrentMediaTime()
+        let to = (pic.line == nil ? CGFloat(0) : 1, over ? Self.curl.1 : Self.curl.0, over ? CGFloat(0) : 1); guard held != to.0 || corner != to.1 || skew != to.2 else { return }; needsDisplay = true
+        if Self.still || window?.isVisible != true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { tick?.invalidate(); tick = nil; (held, corner, skew) = to; return }; guard tick == nil else { return }; var last = CACurrentMediaTime()
         let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in MainActor.assumeIsolated {
             guard let self else { return t.invalidate() }; let now = CACurrentMediaTime(), d = min(0.05, now - last); last = now; func go(_ a: CGFloat, _ b: CGFloat, _ s: CGFloat) -> CGFloat { a < b ? min(b, a + d * s) : max(b, a - d * s) }
-            self.held = go(self.held, self.pic.line == nil ? 0 : 1, 3.6); self.corner = go(self.corner, self.over ? Self.curl.1 : Self.curl.0, 9); self.needsDisplay = true
-            if self.held == (self.pic.line == nil ? 0 : 1), self.corner == (self.over ? Self.curl.1 : Self.curl.0) { t.invalidate(); self.tick = nil }
+            self.held = go(self.held, self.pic.line == nil ? 0 : 1, 3.6); self.corner = go(self.corner, self.over ? Self.curl.1 : Self.curl.0, 3); self.skew = go(self.skew, self.over ? 0 : 1, 5.5); self.needsDisplay = true
+            if self.held == (self.pic.line == nil ? 0 : 1), self.corner == (self.over ? Self.curl.1 : Self.curl.0), self.skew == (self.over ? 0 : 1) { t.invalidate(); self.tick = nil }
         } }; RunLoop.main.add(t, forMode: .common); tick = t
     }
     private func load() {
         let k = window?.backingScaleFactor ?? 2, need = Int((max(body.width, body.height) * k / 128).rounded(.up)) * 128; if image == nil || need > px || need * 2 < px { px = need; image = Pics.image(pic.file, need); if pic.file.hasSuffix(".png"), let image { crown = Pics.crown(image) } }
     }
     override func draw(_ r: NSRect) {
-        guard let c = NSGraphicsContext.current?.cgContext else { return }; load(); let b = body, up: CGFloat = floating ? 1.5 : 1, line = b.insetBy(dx: Self.edge, dy: Self.edge)
+        guard let c = NSGraphicsContext.current?.cgContext else { return }; load(); let b = body, up: CGFloat = floating ? 1.5 : 1, line = b.insetBy(dx: Self.edge, dy: Self.edge), t = skew * skew * (3 - 2 * skew)
+        c.translateBy(x: b.midX, y: b.midY); c.rotate(by: Rules.lean(pic.file, b.width, b.height) * t * .pi / 180); c.translateBy(x: -b.midX, y: -b.midY)
         func round(_ r: CGRect, _ k: CGFloat) -> CGPath { CGPath(roundedRect: r, cornerWidth: k, cornerHeight: k, transform: nil) }
         /// 只投影子：y 往下多少、多散、多深
         func cast(_ y: CGFloat, _ blur: CGFloat, _ a: CGFloat, _ f: () -> Void) { c.saveGState(); c.setShadow(offset: CGSize(width: 0, height: Self.down * y * up), blur: blur * up, color: CGColor(gray: 0, alpha: a)); f(); c.restoreGState() }
         func paint() { if let image { c.interpolationQuality = .high; c.translateBy(x: b.minX, y: b.maxY); c.scaleBy(x: 1, y: -1); c.draw(image, in: CGRect(origin: .zero, size: b.size)) } }
         let sticker = pic.file.hasSuffix(".png"), f = corner, tint = page.cat.collar
         if sticker { cast(1.8, 4.5, 0.3, paint) } else {   // 去背的圖照它的形狀；其他的像一張沖好的照片：細白邊，上面釘住、下面微微翹起，所以影子在下半截比較重
-            let paper = Self.sheet(b, 4, f, 22), tip = CGPoint(x: b.maxX - f, y: b.maxY - f)
+            let paper = Self.sheet(b, 4, f, 16), tip = CGPoint(x: b.maxX - f, y: b.maxY - f)
             c.setFillColor(.white); cast(3, 6.5, 0.3) { c.addPath(round(CGRect(x: b.minX + 4, y: b.midY, width: b.width - 14, height: b.height / 2 - 1), 3)); c.fillPath() }
             // 右下角像貼紙一樣微微翹起，底下露出一點影子
-            let under = CGMutablePath(); under.move(to: CGPoint(x: b.maxX, y: b.maxY - 18)); under.addArc(tangent1End: CGPoint(x: b.maxX, y: b.maxY), tangent2End: CGPoint(x: b.minX, y: b.maxY), radius: 5); under.addLine(to: CGPoint(x: b.maxX - 18, y: b.maxY)); under.addLine(to: CGPoint(x: b.maxX - 12, y: b.maxY - 12)); under.closeSubpath()
-            c.saveGState(); c.setShadow(offset: .zero, blur: 2, color: CGColor(gray: 0, alpha: 0.28)); c.addPath(under); c.setFillColor(CGColor(gray: 0.66, alpha: 1)); c.fillPath(); c.restoreGState()
+            let under = CGMutablePath(); under.move(to: CGPoint(x: b.maxX, y: b.maxY - 13)); under.addArc(tangent1End: CGPoint(x: b.maxX, y: b.maxY), tangent2End: CGPoint(x: b.minX, y: b.maxY), radius: 5); under.addLine(to: CGPoint(x: b.maxX - 13, y: b.maxY)); under.addLine(to: CGPoint(x: b.maxX - 12, y: b.maxY - 12)); under.closeSubpath()
+            c.saveGState(); c.setShadow(offset: .zero, blur: 2, color: CGColor(gray: 0, alpha: 0.22)); c.addPath(under); c.setFillColor(CGColor(gray: 0.74, alpha: 1)); c.fillPath(); c.restoreGState()
             c.setFillColor(.white); cast(0.8, 2.2, 0.24) { c.addPath(paper); c.fillPath() }
-            c.saveGState(); c.addPath(paper); c.clip(); c.saveGState(); c.addPath(Self.sheet(line, 2, f, 22 - Self.edge)); c.clip(); paint(); c.restoreGState()
-            c.drawLinearGradient(CGGradient(colorsSpace: nil, colors: [CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 0.06), CGColor(gray: 1, alpha: 0.3)] as CFArray, locations: [0, 0.5, 1])!, start: CGPoint(x: tip.x - 11, y: tip.y - 11), end: tip, options: []); c.restoreGState()
+            c.saveGState(); c.addPath(paper); c.clip(); c.saveGState(); c.addPath(Self.sheet(line, 2, f, 16 - Self.edge)); c.clip(); paint(); c.restoreGState()
+            c.drawLinearGradient(CGGradient(colorsSpace: nil, colors: [CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 0.035), CGColor(gray: 1, alpha: 0.2)] as CFArray, locations: [0, 0.5, 1])!, start: CGPoint(x: tip.x - 8, y: tip.y - 8), end: tip, options: []); c.restoreGState()
         }
         if held > 0 || over {   // 釘著：夾住、戳進去；沒釘：滑過去才看得到，整個浮在上面
             let q = pin.pose(held, room: room), high = 1 - held; c.saveGState(); c.translateBy(x: b.midX, y: brow - q.y); c.scaleBy(x: 1, y: -1); c.rotate(by: q.a)

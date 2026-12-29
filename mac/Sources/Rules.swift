@@ -158,9 +158,10 @@ enum Rules {
     struct Pic: Codable, Equatable { var file: String, w: Double, h: Double, line: Int?, x = 0.0, y = 0.0; enum CodingKeys: String, CodingKey { case file, w, h, line = "under", x, y } }
     static let picGap = 8.0, picLeast = 48.0
     /// 哪一種圖釘：看檔名，同一張圖永遠一樣，同一張便簽裡接連的幾張都不一樣。去背的圖沒有邊可以夾，只用貓爪、紙膠帶、貓手
-    static func pin(_ file: String) -> Int {
-        let p = file.split(separator: ".", omittingEmptySubsequences: false).map(String.init), n = p.count > 1 ? Int(p[p.count - 2]) ?? 0 : 0, s = p[0].utf8.reduce(0) { $0 + Int($1) }; return p.last == "png" ? [0, 5, 6][(s + n) % 3] : (s + n * 3) % 7
-    }
+    static func pin(_ file: String) -> Int { let (s, n) = marks(file); return file.hasSuffix(".png") ? [0, 5, 6][(s + n) % 3] : (s + n * 3) % 7 }
+    /// 照片微微歪幾度（順時針是正），看檔名決定，所以每次打開都一樣。邊緣最多移動 3 點，碰不到上下的字
+    static func lean(_ file: String, _ w: Double, _ h: Double) -> Double { let (s, n) = marks(file); return ((s + n) % 2 == 0 ? 1 : -1) * (0.45 + 0.055 * Double((s * 7 + n * 5) % 11)) * min(2.2, 6 / max(w, h) * 180 / .pi) }
+    private static func marks(_ file: String) -> (Int, Int) { let p = file.split(separator: ".", omittingEmptySubsequences: false).map(String.init); return (p[0].utf8.reduce(0) { $0 + Int($1) }, p.count > 1 ? Int(p[p.count - 2]) ?? 0 : 0) }
     /// 同一行下面的幾張圖：由左排到右，放不下就換下一層；每一層佔整數行，下面的字才會踩在虛線上
     static func flow(_ z: [(w: Double, h: Double)], _ width: Double, _ row: Double) -> (at: [(x: Double, y: Double)], rows: Int) {
         var at: [(x: Double, y: Double)] = [], rows = 0, i = 0
